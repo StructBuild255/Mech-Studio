@@ -1,0 +1,31 @@
+# MECH STUDIO // THE BUILDER'S CHARTER & MISSION
+
+> "Whatever you do, work heartily, as for the Lord and not for men." — Colossians 3:23
+
+Mech Studio was built on a simple conviction: the tools we use to build, automate, and steward our systems should work for the person at the keyboard—not for a distant corporation, an ideological agenda, or a bloated software bureaucracy.
+
+## 1. FAITH, STEWARDSHIP & CRAFTSMANSHIP
+
+We believe that engineering, problem-solving, and creating order out of complexity are God-given callings. True stewardship means respecting the hardware you own, the time you have been given, and the people who rely on your work. Software should not thrash your storage, waste your machine's resources, or hide how your system operates behind a black box. It should be honest, durable, and built to do a genuinely good job.
+
+## 2. THE ENGINEER IN THE DRIVER'S SEAT (AUTONOMY OVER PADDED ROOMS)
+
+Modern tech loves to put users in isolated boxes and padded rooms—stripping away control under the excuse that you cannot be trusted with your own machine. Mech Studio rejects that philosophy completely.
+
+* **Real Power, Never Neutered:** As long as this studio exists, it will never remove your ability to write real code, touch raw hardware, or push a system to its limits. If you have the authority to build it, you have the authority to break it and fix it.
+* ** Practical Guardrails, Not Handcuffs:** Role-based permissions and watchdogs exist to protect production operations when you want them—never to lock the creator out of the engine room.
+* **Sovereign Ownership:** Your entire control plane—every block, revision, native binary, schedule, and configuration—lives in a single portable SQLite cartridge that belongs 100% to you.
+
+## 3. STANDING ON THE SHOULDERS OF GIANTS (KILLING THE BOILERPLATE)
+
+We stand on the shoulders of giants. Languages like **Python**, **C++**, and **Dlang**—alongside Linux and SQLite—are capable of extraordinary things. Yet for years, connecting them together meant drowning in the worst parts of programming: endless glue code, fragile build scripts, IPC brokers, and forty-file directory sprawl.
+
+Mech Studio was created to bring back the **joy of building** by putting the boilerplate where it belongs—out of your way:
+
+* **From Cloud APIs to Bare Metal Pins:** In one unified workspace, you can pull live economic or NOAA weather feeds from the web, crunch them in native multi-threaded Dlang or C++, update shared memory (`g.*`) in microseconds, flip physical hardware I/O pins via the HAL layer, and serve a live web interface.
+* **Systems Organization That Makes Sense:** Instead of hunting through scattered files to remember what calls what, your entire system is organized spatially—Families and Sub-Modules on the left, clean code and editable Master Task grids in the center, and live telemetry and clickable primitives on the right.
+* **Concise & Unbloated:** Not bare-minimum, and never sacrificing convenience for academic purism—just a fast, intuitive, dark-mode control plane engineered for people who actually build things.
+
+## 4. OUR DEDICATION
+
+This software is dedicated to the builders, the engineers, the tinkerers, and the systems thinkers who want to create things that matter. May it honor God's will, multiply the fruits of your labor, and put control back into the hands of those who deserve it.

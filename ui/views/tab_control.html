@@ -1,0 +1,675 @@
+<!-- ========================================================================= -->
+<!-- MODULE: PID & CONTROL LOOPS (TARGET GRAPHS, POLYNOMIAL CURVES & PID)      -->
+<!-- ========================================================================= -->
+<div id="module-view-control" x-show="activeTab==='control'" x-cloak
+  @keydown.escape.window="ctrlCurveModalOpen=false; ctrlTuneModalOpen=false; ctrlNewModalOpen=false"
+  class="flex-1 flex overflow-hidden bg-gh-canvas font-mono text-xs select-none">
+
+  <!-- ===================================================================== -->
+  <!-- LEFT CATEGORY RAIL (220px — STANDARDIZED FUNCTION BLOCKS LAYOUT)      -->
+  <!-- ===================================================================== -->
+  <aside id="ctrl-left-rail" class="w-[220px] bg-[#080c12] border-r border-gh-border flex flex-col overflow-hidden shrink-0">
+    <div class="px-3.5 py-3 border-b border-gh-border bg-[#05080d]">
+      <div class="flex items-center space-x-2">
+        <span class="w-2 h-2 rounded-full bg-gh-cyan shadow-[0_0_8px_#58a6ff]"></span>
+        <span class="font-extrabold text-[11px] tracking-wider text-white uppercase">PID &amp; CONTROL LOOPS</span>
+      </div>
+      <div class="text-[10px] text-gh-muted mt-0.5">Stateful Curves, PID &amp; SSR</div>
+    </div>
+
+    <div class="p-2 border-b border-gh-border bg-[#06090f]">
+      <input x-model="ctrlSearchQuery" type="text" placeholder="Filter control cards..."
+        class="inp py-1.5 px-2.5 text-[11px]">
+    </div>
+
+    <!-- Category Buttons -->
+    <div class="flex-1 overflow-y-auto p-2 space-y-1">
+      <button id="ctrl-cat-all" @click="ctrlCategoryFilter='ALL'"
+        :class="ctrlCategoryFilter==='ALL' ? 'bg-blue-500/15 border-gh-cyan text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+        class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+        <span class="truncate text-[11.5px]">All Control Cards</span>
+        <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold"
+          x-text="ctrlCountByCategory('ALL')"></span>
+      </button>
+
+      <button id="ctrl-cat-curves" @click="ctrlCategoryFilter='PROFILE_CURVE'"
+        :class="ctrlCategoryFilter==='PROFILE_CURVE' ? 'bg-cyan-500/15 border-gh-cyan text-gh-cyan font-bold' : 'bg-transparent border-transparent text-gh-text/85 hover:bg-white/[0.03] hover:text-white'"
+        class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+        <span class="truncate text-[11.5px]">Target Curves &amp; Profiles</span>
+        <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold"
+          x-text="ctrlCountByCategory('PROFILE_CURVE')"></span>
+      </button>
+
+      <button id="ctrl-cat-pid" @click="ctrlCategoryFilter='PID'"
+        :class="ctrlCategoryFilter==='PID' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-transparent text-gh-text/85 hover:bg-white/[0.03] hover:text-white'"
+        class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+        <span class="truncate text-[11.5px]">PID Controllers</span>
+        <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold"
+          x-text="ctrlCountByCategory('PID')"></span>
+      </button>
+
+      <button id="ctrl-cat-ramp" @click="ctrlCategoryFilter='RAMP'"
+        :class="ctrlCategoryFilter==='RAMP' ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'bg-transparent border-transparent text-gh-text/85 hover:bg-white/[0.03] hover:text-white'"
+        class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+        <span class="truncate text-[11.5px]">Ramp &amp; Slew Limiters</span>
+        <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold"
+          x-text="ctrlCountByCategory('RAMP')"></span>
+      </button>
+
+      <button id="ctrl-cat-drivers" @click="ctrlCategoryFilter='DRIVERS'"
+        :class="ctrlCategoryFilter==='DRIVERS' ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-text/85 hover:bg-white/[0.03] hover:text-white'"
+        class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+        <span class="truncate text-[11.5px]">SSR / Hysteresis Drivers</span>
+        <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold"
+          x-text="ctrlCountByCategory('DRIVERS')"></span>
+      </button>
+    </div>
+
+    <!-- Bottom Rail Action -->
+    <div class="p-2.5 border-t border-gh-border bg-[#05080d]">
+      <button id="btn-new-control-card" x-show="canEdit()" @click="openNewControlCardModal(ctrlCategoryFilter)"
+        class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition flex items-center justify-center space-x-1.5">
+        <span>+ New Control Card</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT MAIN PANE: 5-COLUMN DIRECTORY TABLE (MATCHING FUNCTION BLOCKS)  -->
+  <!-- ===================================================================== -->
+  <div class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+    <!-- Top Header Strip -->
+    <div class="px-5 py-3 bg-gh-panel border-b border-gh-border flex items-center justify-between flex-wrap gap-3 shrink-0">
+      <div>
+        <div class="flex items-center space-x-2">
+          <span class="text-sm font-extrabold text-white tracking-wider uppercase">PID &amp; CONTROL LOOPS DIRECTORY</span>
+          <span class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-gh-amber text-[10.5px] font-bold uppercase"
+            x-text="ctrlCategoryFilter === 'ALL' ? 'ALL CONTROL LOOPS' : `CATEGORY // ${ctrlCategoryFilter}`"></span>
+          <span class="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/35 text-gh-cyan text-[10.5px] font-bold"
+            x-text="`${filteredControlCards().length} Loops`"></span>
+        </div>
+        <div class="text-[11px] text-gh-muted mt-0.5">
+          Click <strong class="text-gh-cyan">📈 Curve / Tune</strong> on any row to launch the Target Curve Designer or Live PID / Driver Tuning Modal — callable in 1 line via <code class="text-gh-cyan font-bold">ctrl.*</code>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2">
+        <button x-show="canEdit()" @click="openNewControlCardModal(ctrlCategoryFilter)"
+          class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+          + New Control Card
+        </button>
+      </div>
+    </div>
+
+    <!-- 5-Column Directory Table -->
+    <div class="flex-1 overflow-y-auto p-5">
+      <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel/50 shadow-xl">
+        <table id="ctrl-directory-table" class="w-full text-left border-collapse">
+          <thead class="bg-[#0b1018] text-gh-muted text-[10px] tracking-widest uppercase border-b border-gh-border sticky top-0 z-10">
+            <tr>
+              <th class="py-3 px-4">CONTROL ID &amp; SUMMARY</th>
+              <th class="py-3 px-3 w-44">TYPE &amp; MODE</th>
+              <th class="py-3 px-3 w-80">DLANG CALL SIGNATURE</th>
+              <th class="py-3 px-3 w-56">LIVE OUTPUT &amp; STATE</th>
+              <th class="py-3 px-4 w-64 text-right">ACTIONS</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/60">
+            <template x-if="!filteredControlCards().length">
+              <tr>
+                <td colspan="5" class="py-12 text-center text-gh-muted text-xs">
+                  No control cards match the selected category or search filter.
+                </td>
+              </tr>
+            </template>
+
+            <template x-for="c in filteredControlCards()" :key="c.card_id">
+              <tr :id="`ctrl-card-${c.card_id}`"
+                @click="ctrlSelectedId = c.card_id"
+                :class="ctrlSelectedId === c.card_id ? 'bg-blue-500/[0.06]' : 'hover:bg-white/[0.02]'"
+                class="transition group">
+
+                <!-- COLUMN 1: CONTROL ID, TITLE & SUMMARY -->
+                <td class="py-3.5 px-4">
+                  <div class="flex items-start space-x-2.5">
+                    <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0"
+                      :class="ctrlStatusDotClass(c)"></span>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center space-x-2 flex-wrap">
+                        <span @click.stop="openCtrlTuneOrCurveModal(c)"
+                          class="font-extrabold text-sm text-gh-cyan hover:text-white hover:underline cursor-pointer tracking-wide"
+                          x-text="c.card_id"></span>
+                        <span class="text-xs font-bold text-white truncate" x-text="`— ${c.name}`"></span>
+                      </div>
+                      <div class="text-[11px] text-gh-muted mt-1 line-clamp-1" x-text="c.description || 'Stateful process control loop'"></div>
+                    </div>
+                  </div>
+                </td>
+
+                <!-- COLUMN 2: TYPE & MODE -->
+                <td class="py-3.5 px-3">
+                  <div class="flex flex-col items-start space-y-1">
+                    <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold uppercase"
+                      :class="formatCtrlCardTypeBadge(c.card_type).cls"
+                      x-text="formatCtrlCardTypeBadge(c.card_type).label"></span>
+                    <span class="px-2 py-0.5 rounded border text-[10px] font-bold uppercase"
+                      :class="formatCtrlModePill(c).cls"
+                      x-text="formatCtrlModePill(c).label"></span>
+                  </div>
+                </td>
+
+                <!-- COLUMN 3: DLANG CALL SIGNATURE -->
+                <td class="py-3.5 px-3">
+                  <div class="flex flex-col items-start space-y-1">
+                    <code @click.stop="copyCtrlSnippet(ctrlAssignSnippet(c))"
+                      :title="`Click to copy: ${ctrlAssignSnippet(c)}`"
+                      class="px-2.5 py-1 rounded-lg bg-[#04070b] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold text-[11px] cursor-pointer transition truncate max-w-[300px]"
+                      x-text="ctrlCallSignature(c)"></code>
+                    <span class="text-[10px] text-gh-muted pl-1"
+                      x-text="`PV: g.${ctrlSanitizeTag(c.pv_global, 'temp_f')} → Out: g.${ctrlSanitizeTag(c.out_global || c.sp_global, 'target_temp_f')}`"></span>
+                  </div>
+                </td>
+
+                <!-- COLUMN 4: LIVE OUTPUT & STATE -->
+                <td class="py-3.5 px-3">
+                  <div class="flex flex-col items-start space-y-1">
+                    <div class="text-xs font-extrabold text-white" x-text="ctrlLiveReadout(c)"></div>
+                    <span class="px-2 py-0.5 rounded border text-[9.5px] font-bold"
+                      :class="formatCtrlStateBadge(c).cls"
+                      x-text="formatCtrlStateBadge(c).label"></span>
+                  </div>
+                </td>
+
+                <!-- COLUMN 5: ACTIONS (📈 Curve / Tune | ↺ Reset | Delete) -->
+                <td class="py-3.5 px-4 text-right">
+                  <div class="inline-flex items-center justify-end space-x-1.5">
+                    <button :id="`btn-edit-curve-${c.card_id}`"
+                      @click.stop="openCtrlTuneOrCurveModal(c)"
+                      class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] shadow transition">
+                      📈 Curve / Tune
+                    </button>
+                    <button @click.stop="ctrlConfirmReset(c)"
+                      class="px-2.5 py-1.5 rounded-lg bg-gh-inset border border-gh-border hover:border-gh-amber text-gh-muted hover:text-gh-amber font-bold text-[11px] transition"
+                      title="Reset integral / timer state">
+                      ↺ Reset
+                    </button>
+                    <button x-show="canEdit()" @click.stop="deleteControlCard(c)"
+                      class="px-2.5 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral font-bold text-[11px] transition"
+                      title="Delete Control Card">
+                      Delete
+                    </button>
+                  </div>
+                </td>
+
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: TARGET CURVE & POLYNOMIAL PROFILE DESIGNER (PROFILE_CURVE)   -->
+  <!-- ===================================================================== -->
+  <div id="ctrl-curve-designer-modal" x-show="ctrlCurveModalOpen" x-cloak
+    class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-center justify-center p-5 font-mono text-xs">
+    <div @click.outside="ctrlCloseCurveModalFromOutside()"
+      class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-6xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden">
+
+      <!-- Modal Header -->
+      <div class="px-5 py-3.5 bg-[#05080d] border-b border-gh-border flex items-center justify-between flex-wrap gap-3 shrink-0">
+        <div>
+          <div class="flex items-center space-x-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#58a6ff]"></span>
+            <span class="font-extrabold text-sm text-white uppercase tracking-wider"
+              x-text="`TARGET CURVE & POLYNOMIAL PROFILE DESIGNER // ${ctrlCurveDraft.card_id}`"></span>
+            <span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-gh-cyan text-[10px] font-bold"
+              x-text="`${ctrlCurveDraft.time_unit} SCHEDULE`"></span>
+          </div>
+          <div class="text-[11px] text-gh-muted mt-0.5">
+            Drag waypoint nodes on the locked-scale graph or edit the segment table below. Supports <strong class="text-gh-cyan">LINEAR</strong>, <strong class="text-gh-purple">POLY_IN</strong>, <strong class="text-gh-purple">POLY_OUT</strong>, <strong class="text-gh-green">S_CURVE</strong> &amp; <strong class="text-gh-amber">STEP</strong> soak segments.
+          </div>
+        </div>
+
+        <!-- Generic Engineering Preset Templates + Close -->
+        <div class="flex items-center space-x-1.5 flex-wrap">
+          <span class="text-[10px] text-gh-muted font-bold uppercase mr-1">Presets:</span>
+          <button @click="applyCurvePreset('LINEAR_RAMP_SOAK')"
+            class="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/40 hover:bg-cyan-500/25 text-gh-cyan font-bold text-[10.5px] transition">
+            Linear Ramp &amp; Soak
+          </button>
+          <button @click="applyCurvePreset('SCURVE_PROFILE')"
+            class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 text-gh-green font-bold text-[10.5px] transition">
+            S-Curve Setpoint Profile
+          </button>
+          <button @click="applyCurvePreset('POLY_EASE')"
+            class="px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/40 hover:bg-purple-500/25 text-gh-purple font-bold text-[10.5px] transition">
+            Polynomial Ease-In/Out
+          </button>
+          <button @click="applyCurvePreset('STEP_HOLD')"
+            class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-gh-amber font-bold text-[10.5px] transition">
+            Multi-Stage Step Hold
+          </button>
+          <button @click="ctrlCurveModalOpen=false"
+            class="px-3 py-1 rounded-lg bg-gh-canvas border border-gh-border text-gh-muted hover:text-white font-bold ml-1">
+            Close [ESC]
+          </button>
+        </div>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+
+        <!-- Interactive Multi-Segment Curve Canvas -->
+        <div class="rounded-2xl bg-[#05080d] border border-gh-steel p-3 space-y-3 shadow-inner">
+          <div class="w-full h-[290px] relative">
+            <canvas id="ctrl-target-curve-canvas" class="w-full h-full rounded-xl cursor-crosshair block"></canvas>
+          </div>
+
+          <!-- Playhead Scrubbing Slider & Transport Bar -->
+          <div class="bg-[#090d15] border border-gh-border rounded-xl px-4 py-2.5 flex items-center justify-between flex-wrap gap-3">
+            <div class="flex items-center space-x-2">
+              <button @click="sendProfileCmd(activeCurveCard() || ctrlCurveDraft, 'START')"
+                class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px]">
+                ▶ Start
+              </button>
+              <button @click="sendProfileCmd(activeCurveCard() || ctrlCurveDraft, 'PAUSE')"
+                class="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-gh-amber font-bold text-[11px]">
+                ⏸ Pause
+              </button>
+              <button @click="sendProfileCmd(activeCurveCard() || ctrlCurveDraft, 'RESET')"
+                class="px-3 py-1 rounded-lg bg-gh-inset border border-gh-border text-gh-muted hover:text-white font-bold text-[11px]">
+                ↺ Reset
+              </button>
+            </div>
+
+            <div class="flex-1 flex items-center space-x-3 min-w-[260px]">
+              <span class="text-[10.5px] font-bold text-gh-cyan shrink-0">⏩ Seek / Scrub Playhead:</span>
+              <input id="ctrl-curve-scrub-slider" type="range" min="0" :max="curveTotalDuration()" step="0.05"
+                x-model.number="ctrlCurveDraft.seek_t"
+                @input="_ctrlPlayheadFollow = false; drawTargetCurveCanvas()"
+                @change="scrubCurvePlayhead(ctrlCurveDraft.seek_t)"
+                class="flex-1 accent-emerald-400 cursor-pointer">
+              <span class="px-2.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-green font-extrabold text-[11px] shrink-0"
+                x-text="`${Number(ctrlCurveDraft.seek_t || 0).toFixed(2)} / ${curveTotalDuration().toFixed(1)} (${evalDraftCurveAt(ctrlCurveDraft.seek_t).y.toFixed(1)}${ctrlCurveDraft.unit || '°F'})`"></span>
+            </div>
+
+            <div class="flex items-center space-x-2 text-[11px]">
+              <span class="text-gh-muted">Active Stage:</span>
+              <span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 text-gh-purple font-bold"
+                x-text="evalDraftCurveAt(ctrlCurveDraft.seek_t).label"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Profile Settings & Tag Bindings Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-gh-inset border border-gh-border rounded-xl p-3">
+          <div class="sm:col-span-2">
+            <label class="lbl">Profile Display Name</label>
+            <input type="text" x-model="ctrlCurveDraft.name" class="inp py-1 px-2.5 font-bold text-white">
+          </div>
+          <div>
+            <label class="lbl">Time Coordinate Unit</label>
+            <select x-model="ctrlCurveDraft.time_unit" @change="drawTargetCurveCanvas()" class="inp py-1 px-2.5 font-bold text-gh-cyan">
+              <option value="SECONDS">SECONDS</option>
+              <option value="MINUTES">MINUTES</option>
+              <option value="HOURS">HOURS</option>
+              <option value="DAYS">DAYS (24h)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Guaranteed Soak Hold (±)</label>
+            <input type="number" step="0.5" x-model.number="ctrlCurveDraft.assurance_max_dev" class="inp py-1 px-2.5 font-bold text-gh-amber">
+          </div>
+          <div>
+            <label class="lbl">PV Tag (g.*)</label>
+            <input type="text" list="ctrl-scoped-globals-list" x-model="ctrlCurveDraft.pv_global" class="inp py-1 px-2.5 font-bold text-gh-green">
+          </div>
+          <div>
+            <label class="lbl">Target SP Tag (g.*)</label>
+            <input type="text" list="ctrl-scoped-globals-list" x-model="ctrlCurveDraft.sp_global" class="inp py-1 px-2.5 font-bold text-gh-purple">
+          </div>
+        </div>
+
+        <!-- Editable Waypoint & Segment Table -->
+        <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-inset">
+          <div class="px-4 py-2.5 bg-[#080c14] border-b border-gh-border flex items-center justify-between">
+            <span class="font-extrabold text-xs text-gh-cyan uppercase tracking-wider">WAYPOINT KEYFRAMES &amp; POLYNOMIAL SEGMENT TABLE</span>
+            <button @click="addCurveWaypoint()"
+              class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition">
+              + Add Waypoint
+            </button>
+          </div>
+
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-[#0b1018] text-gh-muted text-[10px] uppercase border-b border-gh-border">
+              <tr>
+                <th class="py-2 px-3 w-12">#</th>
+                <th class="py-2 px-3 w-36" x-text="`Time (${ctrlCurveDraft.time_unit})`"></th>
+                <th class="py-2 px-3 w-36" x-text="`Target (${ctrlCurveDraft.unit || '°F'})`"></th>
+                <th class="py-2 px-3 w-52">Segment Curve Type</th>
+                <th class="py-2 px-3 w-36">Poly Exponent (k)</th>
+                <th class="py-2 px-3">Stage / Soak Label</th>
+                <th class="py-2 px-3 w-16 text-right">Del</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gh-border/50">
+              <template x-for="(wp, idx) in ctrlCurveDraft.waypoints" :key="'wp_row_' + idx">
+                <tr class="hover:bg-white/[0.02]">
+                  <td class="py-2 px-3 font-bold text-gh-muted" x-text="idx + 1"></td>
+                  <td class="py-2 px-3">
+                    <input type="number" step="0.25" x-model.number="wp.t" @input="drawTargetCurveCanvas()"
+                      class="inp py-1 px-2 font-bold text-gh-cyan">
+                  </td>
+                  <td class="py-2 px-3">
+                    <input type="number" step="0.5" x-model.number="wp.y" @input="drawTargetCurveCanvas()"
+                      class="inp py-1 px-2 font-bold text-gh-green">
+                  </td>
+                  <td class="py-2 px-3">
+                    <select x-model="wp.curve" @change="drawTargetCurveCanvas()" class="inp py-1 px-2 font-bold text-gh-purple">
+                      <option value="LINEAR">LINEAR (Straight Ramp)</option>
+                      <option value="STEP">STEP (Hold / Soak)</option>
+                      <option value="POLY_IN">POLY_IN (Ease-In u^k)</option>
+                      <option value="POLY_OUT">POLY_OUT (Ease-Out)</option>
+                      <option value="S_CURVE">S_CURVE (Smoothstep)</option>
+                    </select>
+                  </td>
+                  <td class="py-2 px-3">
+                    <input type="number" step="0.1" min="0.2" max="8.0" x-model.number="wp.exp" @input="drawTargetCurveCanvas()"
+                      :disabled="wp.curve !== 'POLY_IN' && wp.curve !== 'POLY_OUT'"
+                      class="inp py-1 px-2 font-bold text-gh-amber disabled:opacity-40">
+                  </td>
+                  <td class="py-2 px-3">
+                    <input type="text" x-model="wp.label" @input="drawTargetCurveCanvas()"
+                      class="inp py-1 px-2.5 font-bold text-white">
+                  </td>
+                  <td class="py-2 px-3 text-right">
+                    <button @click="removeCurveWaypoint(idx)"
+                      class="px-2 py-1 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral font-bold text-[10px]">
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-3 bg-[#05080d] border-t border-gh-border flex items-center justify-between shrink-0">
+        <div class="text-[11px] text-gh-muted">
+          Retentive state persisted to SQLite (<code class="text-gh-cyan">sys_controllers</code>) every 30s and on every state change.
+        </div>
+        <div class="flex items-center space-x-2.5">
+          <button @click="ctrlCurveModalOpen=false"
+            class="px-4 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-gh-muted hover:text-white font-bold">
+            Cancel
+          </button>
+          <button id="btn-save-curve-designer" x-show="canEdit()" @click="saveCurveDesignerChanges()"
+            class="px-5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg transition">
+            💾 Save Curve &amp; Apply
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: PARAMETER & LIVE TUNING MODAL (PID / RAMP / SSR / HYSTERESIS) -->
+  <!-- ===================================================================== -->
+  <div id="ctrl-tune-modal" x-show="ctrlTuneModalOpen" x-cloak
+    class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-center justify-center p-5 font-mono text-xs">
+    <div @click.outside="ctrlTuneModalOpen=false"
+      class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-3xl p-6 space-y-4 shadow-2xl overflow-hidden">
+
+      <!-- Header -->
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+          <span class="font-extrabold text-sm text-white uppercase tracking-wider"
+            x-text="`CONFIGURE & LIVE TUNE // ${ctrlTuneDraft.card_id}`"></span>
+          <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold uppercase"
+            :class="formatCtrlCardTypeBadge(ctrlTuneDraft.card_type).cls"
+            x-text="formatCtrlCardTypeBadge(ctrlTuneDraft.card_type).label"></span>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button @click="testEvalControlCard(ctrlTuneDraft)"
+            class="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 text-gh-green font-bold text-[11px] transition">
+            ⚡ Step / Eval Now
+          </button>
+          <button @click="sendProfileCmd(ctrlTuneDraft, 'RESET')"
+            class="px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-gh-amber font-bold text-[11px] transition">
+            ↺ Reset State
+          </button>
+          <button @click="ctrlTuneModalOpen=false"
+            class="px-3 py-1 rounded-lg bg-gh-canvas border border-gh-border text-gh-muted hover:text-white font-bold">
+            Close [ESC]
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Telemetry Readout Strip inside Tune Modal -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#06090e] border border-gh-border rounded-xl p-3">
+        <div>
+          <div class="text-[9.5px] text-gh-muted uppercase">Live PV (<span x-text="`g.${ctrlSanitizeTag(ctrlTuneDraft.pv_global, 'temp_f')}`"></span>)</div>
+          <div class="text-sm font-extrabold text-gh-green"
+            x-text="Number(ctrlRuntime(ctrlTuneDraft).last_pv ?? ctrlTuneDraft.last_pv ?? 0).toFixed(2)"></div>
+        </div>
+        <div>
+          <div class="text-[9.5px] text-gh-muted uppercase">Target SP (<span x-text="`g.${ctrlSanitizeTag(ctrlTuneDraft.sp_global, 'target_temp_f')}`"></span>)</div>
+          <div class="text-sm font-extrabold text-gh-cyan"
+            x-text="Number(ctrlRuntime(ctrlTuneDraft).last_sp ?? ctrlTuneDraft.last_sp ?? 0).toFixed(2)"></div>
+        </div>
+        <div>
+          <div class="text-[9.5px] text-gh-muted uppercase">Live Output</div>
+          <div class="text-sm font-extrabold text-gh-amber"
+            x-text="ctrlLiveReadout(activeTuneCard() || ctrlTuneDraft)"></div>
+        </div>
+        <div>
+          <div class="text-[9.5px] text-gh-muted uppercase">Dlang 1-Line Call</div>
+          <code @click="copyCtrlSnippet(ctrlAssignSnippet(ctrlTuneDraft))"
+            class="text-[10.5px] font-bold text-gh-cyan cursor-pointer hover:underline block truncate mt-0.5"
+            x-text="ctrlCallSignature(ctrlTuneDraft)"></code>
+        </div>
+      </div>
+
+      <!-- Identity & Global Tag Bindings -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label class="lbl">Display Title</label>
+          <input type="text" x-model="ctrlTuneDraft.name" class="inp py-1.5 px-2.5 font-bold text-white">
+        </div>
+        <div>
+          <label class="lbl">Engineering Unit</label>
+          <input type="text" x-model="ctrlTuneDraft.unit" class="inp py-1.5 px-2.5 font-bold text-gh-cyan">
+        </div>
+        <div class="sm:col-span-3">
+          <label class="lbl">Description</label>
+          <input type="text" x-model="ctrlTuneDraft.description" class="inp py-1.5 px-2.5 text-gh-text">
+        </div>
+        <div>
+          <label class="lbl">Process Variable Tag (g.*)</label>
+          <input type="text" list="ctrl-scoped-globals-list" x-model="ctrlTuneDraft.pv_global" class="inp py-1.5 px-2.5 font-bold text-gh-green">
+        </div>
+        <div>
+          <label class="lbl">Setpoint Tag (g.*)</label>
+          <input type="text" list="ctrl-scoped-globals-list" x-model="ctrlTuneDraft.sp_global" class="inp py-1.5 px-2.5 font-bold text-gh-cyan">
+        </div>
+        <div>
+          <label class="lbl">Output Tag (g.*)</label>
+          <input type="text" list="ctrl-scoped-globals-list" x-model="ctrlTuneDraft.out_global" class="inp py-1.5 px-2.5 font-bold text-gh-purple">
+        </div>
+      </div>
+
+      <!-- PID Parameters -->
+      <template x-if="ctrlTuneDraft.card_type === 'PID'">
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-gh-inset border border-gh-border rounded-xl p-3.5">
+          <div>
+            <label class="lbl">Kp (Proportional Gain)</label>
+            <input type="number" step="0.1" x-model.number="ctrlTuneDraft.kp" class="inp py-1.5 px-2.5 font-bold text-gh-cyan">
+          </div>
+          <div>
+            <label class="lbl">Ki (Integral / sec)</label>
+            <input type="number" step="0.05" x-model.number="ctrlTuneDraft.ki" class="inp py-1.5 px-2.5 font-bold text-gh-purple">
+          </div>
+          <div>
+            <label class="lbl">Kd (Derivative on PV)</label>
+            <input type="number" step="0.05" x-model.number="ctrlTuneDraft.kd" class="inp py-1.5 px-2.5 font-bold text-gh-amber">
+          </div>
+          <div>
+            <label class="lbl">Control Action Direction</label>
+            <select x-model="ctrlTuneDraft.direction" class="inp py-1.5 px-2.5 font-bold text-gh-green">
+              <option value="REVERSE">REVERSE (Heating: Out↑ when PV&lt;SP)</option>
+              <option value="DIRECT">DIRECT (Cooling: Out↑ when PV&gt;SP)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl">Output Clamp (Min .. Max %)</label>
+            <div class="flex items-center space-x-1.5">
+              <input type="number" step="1" x-model.number="ctrlTuneDraft.out_min" class="inp py-1.5 px-2 text-center font-bold">
+              <span class="text-gh-muted">..</span>
+              <input type="number" step="1" x-model.number="ctrlTuneDraft.out_max" class="inp py-1.5 px-2 text-center font-bold">
+            </div>
+          </div>
+          <div>
+            <label class="lbl">Error Deadband (±)</label>
+            <input type="number" step="0.1" x-model.number="ctrlTuneDraft.deadband" class="inp py-1.5 px-2.5 font-bold text-white">
+          </div>
+        </div>
+      </template>
+
+      <!-- RAMP / SLEW LIMITER Parameters -->
+      <template x-if="ctrlTuneDraft.card_type === 'RAMP'">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-gh-inset border border-gh-border rounded-xl p-3.5">
+          <div>
+            <label class="lbl">Max Rise Rate (Units / Sec)</label>
+            <input type="number" step="0.1" x-model.number="ctrlTuneDraft.rise_rate_per_sec" class="inp py-1.5 px-2.5 font-bold text-gh-green">
+          </div>
+          <div>
+            <label class="lbl">Max Fall Rate (Units / Sec)</label>
+            <input type="number" step="0.1" x-model.number="ctrlTuneDraft.fall_rate_per_sec" class="inp py-1.5 px-2.5 font-bold text-gh-amber">
+          </div>
+          <div>
+            <label class="lbl">Ramp Trajectory Mode</label>
+            <select x-model="ctrlTuneDraft.curve_mode" class="inp py-1.5 px-2.5 font-bold text-gh-purple">
+              <option value="LINEAR">LINEAR SLEW</option>
+              <option value="S_CURVE">S_CURVE (ZERO JERK)</option>
+            </select>
+          </div>
+        </div>
+      </template>
+
+      <!-- SSR_PWM Parameters -->
+      <template x-if="ctrlTuneDraft.card_type === 'SSR_PWM'">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-gh-inset border border-gh-border rounded-xl p-3.5">
+          <div>
+            <label class="lbl">SSR Time Window (Seconds)</label>
+            <input type="number" step="0.5" x-model.number="ctrlTuneDraft.window_sec" class="inp py-1.5 px-2.5 font-bold text-gh-cyan">
+          </div>
+          <div>
+            <label class="lbl">Min ON Lockout (Seconds)</label>
+            <input type="number" step="0.5" x-model.number="ctrlTuneDraft.min_on_sec" class="inp py-1.5 px-2.5 font-bold text-gh-green">
+          </div>
+          <div>
+            <label class="lbl">Min OFF Lockout (Seconds)</label>
+            <input type="number" step="0.5" x-model.number="ctrlTuneDraft.min_off_sec" class="inp py-1.5 px-2.5 font-bold text-gh-amber">
+          </div>
+        </div>
+      </template>
+
+      <!-- HYSTERESIS Parameters -->
+      <template x-if="ctrlTuneDraft.card_type === 'HYSTERESIS'">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-gh-inset border border-gh-border rounded-xl p-3.5">
+          <div>
+            <label class="lbl">Hysteresis Deadband (±)</label>
+            <input type="number" step="0.2" x-model.number="ctrlTuneDraft.deadband" class="inp py-1.5 px-2.5 font-bold text-gh-cyan">
+          </div>
+          <div>
+            <label class="lbl">Min Dwell Lockout (Seconds)</label>
+            <input type="number" step="0.5" x-model.number="ctrlTuneDraft.min_dwell_sec" class="inp py-1.5 px-2.5 font-bold text-gh-amber">
+          </div>
+          <div>
+            <label class="lbl">Action Direction</label>
+            <select x-model="ctrlTuneDraft.direction" class="inp py-1.5 px-2.5 font-bold text-gh-green">
+              <option value="REVERSE">REVERSE (Heating)</option>
+              <option value="DIRECT">DIRECT (Cooling)</option>
+            </select>
+          </div>
+        </div>
+      </template>
+
+      <!-- Footer -->
+      <div class="flex items-center justify-between pt-3 border-t border-gh-border">
+        <div class="text-[11px] text-gh-muted">
+          Changes take effect immediately in the <code class="text-gh-cyan">ctrl.*</code> runtime engine without restarting tasks.
+        </div>
+        <div class="flex items-center space-x-2">
+          <button @click="ctrlTuneModalOpen=false"
+            class="px-4 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-gh-muted hover:text-white font-bold">
+            Cancel
+          </button>
+          <button x-show="canEdit()" @click="saveTuneModalChanges()"
+            class="px-5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow">
+            💾 Save Parameters
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: CREATE NEW CONTROL CARD MODAL                                -->
+  <!-- ===================================================================== -->
+  <div id="ctrl-new-card-modal" x-show="ctrlNewModalOpen" x-cloak
+    class="fixed inset-0 z-[85] bg-black/80 backdrop-blur-sm flex items-center justify-center p-5 font-mono text-xs">
+    <div @click.outside="ctrlNewModalOpen=false"
+      class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <span class="font-extrabold text-sm text-white uppercase tracking-wider">+ Create Process Control Card</span>
+        <button @click="ctrlNewModalOpen=false" class="px-2.5 py-1 rounded bg-gh-canvas border border-gh-border text-gh-muted">ESC</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="lbl">Card ID (ctrl.&lt;method&gt;('&lt;id&gt;'))</label>
+          <input type="text" x-model="ctrlNewForm.card_id" placeholder="e.g. zone2_ramp_soak" class="inp font-bold text-gh-cyan">
+        </div>
+        <div>
+          <label class="lbl">Controller Type</label>
+          <select x-model="ctrlNewForm.card_type" class="inp font-bold text-gh-purple">
+            <option value="PROFILE_CURVE">PROFILE_CURVE (Target Graph)</option>
+            <option value="PID">PID (Anti-Windup Controller)</option>
+            <option value="RAMP">RAMP (Slew-Rate Limiter)</option>
+            <option value="SSR_PWM">SSR_PWM (Time-Proportioning)</option>
+            <option value="HYSTERESIS">HYSTERESIS (Deadband Switch)</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="lbl">Display Title</label>
+          <input type="text" x-model="ctrlNewForm.name" placeholder="e.g. Zone 2 Setpoint Profile" class="inp font-bold text-white">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="lbl">Description</label>
+          <input type="text" x-model="ctrlNewForm.description" placeholder="Process loop notes..." class="inp text-gh-text">
+        </div>
+      </div>
+
+      <div class="flex justify-end space-x-2 pt-3 border-t border-gh-border">
+        <button @click="ctrlNewModalOpen=false" class="px-4 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-gh-muted font-bold">Cancel</button>
+        <button @click="submitNewControlCard()" class="px-5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow">Create Card</button>
+      </div>
+    </div>
+  </div>
+
+  <datalist id="ctrl-scoped-globals-list">
+    <template x-for="g in (state.globals || [])" :key="'ctrl_dl_' + (g.family || 'GENERAL') + '_' + g.name">
+      <option :value="`${(g.family || 'GENERAL').toLowerCase()}.${g.name}`" :label="`g.${(g.family || 'GENERAL').toLowerCase()}.${g.name} (${g.var_type || 'float'})`"></option>
+    </template>
+  </datalist>
+
+</div>

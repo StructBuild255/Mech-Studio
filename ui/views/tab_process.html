@@ -1,0 +1,1046 @@
+<!-- ===================================================================== -->
+<!-- TAB: VISUAL PROCESS MAPPER (MULTI-STATION BUCKET-BRIGADE ORCHESTRATOR) -->
+<!-- ===================================================================== -->
+<section x-show="activeTab==='process'" x-cloak
+  @mousemove.window="onProcGridMouseMove($event)"
+  @mouseup.window="onProcGridMouseUp()"
+  class="flex-1 flex flex-col overflow-hidden bg-[#05080d] text-gh-text select-none">
+
+  <style>
+    #proc-grid-viewport {
+      overflow-x: auto;
+      overflow-y: auto;
+      max-height: calc(100vh - 290px);
+      width: 100%;
+      position: relative;
+      scrollbar-width: thin;
+      scrollbar-color: #26354a #05080d;
+    }
+    #proc-grid-viewport::-webkit-scrollbar {
+      width: 11px;
+      height: 11px;
+    }
+    #proc-grid-viewport::-webkit-scrollbar-track {
+      background: #05080d;
+      border-radius: 6px;
+    }
+    #proc-grid-viewport::-webkit-scrollbar-thumb {
+      background: #1e2b3c;
+      border: 2px solid #05080d;
+      border-radius: 6px;
+    }
+    #proc-grid-viewport::-webkit-scrollbar-thumb:hover {
+      background: #2f4562;
+    }
+    #proc-grid-viewport::-webkit-scrollbar-corner {
+      background: #05080d;
+    }
+  </style>
+
+  <!-- MULTI-PROCESS MAP TAB BAR (CONCURRENT PROCESS DIRECTORY) -->
+  <div class="px-5 pt-2.5 pb-0 bg-[#060910] border-b border-gh-steel flex flex-wrap items-center justify-between gap-2 shrink-0">
+    <!-- Left: Interactive Process Map Tabs + New / Duplicate Buttons -->
+    <div class="flex items-center gap-1.5 overflow-x-auto pb-2">
+      <template x-for="p in (state.processes || [])" :key="'proc_tab_' + p.process_id">
+        <button type="button"
+          @click="onSelectProcess(p.process_id)"
+          class="group px-3.5 py-2 rounded-t-xl border-t border-x text-xs font-bold flex items-center space-x-2.5 transition shrink-0"
+          :class="selectedProcessId === p.process_id
+            ? 'bg-[#090d14] border-gh-cyan text-gh-text shadow-md'
+            : 'bg-[#04070b]/90 border-gh-border/70 text-gh-muted hover:text-gh-text hover:bg-[#090d14]/60'">
+
+          <!-- Live Status Dot (Green pulsing = RUNNING, Amber = PAUSED, Gray = STOPPED) -->
+          <span class="relative flex h-2.5 w-2.5 shrink-0" :title="`State: ${p.state || 'RUNNING'}`">
+            <span x-show="(p.state || 'RUNNING') === 'RUNNING'"
+              class="animate-ping absolute inline-flex h-full w-full rounded-full bg-gh-green opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2.5 w-2.5"
+              :class="(p.state || 'RUNNING') === 'RUNNING'
+                ? 'bg-gh-green'
+                : (p.state === 'PAUSED' ? 'bg-gh-amber' : 'bg-gh-muted')"></span>
+          </span>
+
+          <!-- Process Title -->
+          <span class="truncate max-w-[210px] font-extrabold"
+            :class="selectedProcessId === p.process_id ? 'text-gh-cyan' : 'text-gh-text'"
+            x-text="p.title || p.process_id"></span>
+
+          <!-- Family Badge -->
+          <span class="px-1.5 py-0.5 rounded bg-white/[0.05] border border-gh-border text-[9.5px] font-mono uppercase tracking-wider text-gh-amber shrink-0"
+            x-text="p.family || 'PROCESS'"></span>
+
+          <!-- Live Active Units Counter Badge -->
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold shrink-0 transition"
+            :class="((p.active_tokens && p.active_tokens.length) || 0) > 0
+              ? 'bg-cyan-500/20 border border-gh-cyan text-gh-cyan'
+              : 'bg-white/[0.04] border border-gh-border text-gh-muted'"
+            x-text="`${(p.active_tokens && p.active_tokens.length) || 0} active`"></span>
+        </button>
+      </template>
+
+      <!-- + New Process Map Tab Button -->
+      <button id="btn-proc-new-map-tab" type="button" @click="openNewProcessModal()"
+        class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-gh-green text-[11px] font-extrabold flex items-center space-x-1 transition shrink-0 ml-1"
+        title="Create a new independent Process Map">
+        <span>+ New Process Map</span>
+      </button>
+
+      <!-- Duplicate Map Button -->
+      <button id="btn-proc-duplicate-map" type="button" @click="duplicateActiveProcess()"
+        class="px-2.5 py-1.5 rounded-xl bg-[#0d131d] hover:bg-[#131c2b] border border-gh-steel text-gh-muted hover:text-gh-cyan text-[11px] font-bold flex items-center space-x-1 transition shrink-0"
+        title="Clone the active Process Map into a new tab">
+        <span>⧉ Duplicate Map</span>
+      </button>
+
+      <!-- + Load Demo Template Button -->
+      <button id="btn-proc-load-demo" type="button" @click="loadDemoProcessTemplate('multi_stage_orchestrator')"
+        class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-gh-cyan text-[11px] font-extrabold flex items-center space-x-1 transition shrink-0"
+        title="Load the Multi-Stage Process Orchestrator sample template">
+        <span>+ Load Demo Template</span>
+      </button>
+    </div>
+
+    <!-- Right: Multi-Map Concurrency Status & Burst All Maps -->
+    <div class="flex items-center space-x-2 pb-2">
+      <div class="px-3 py-1 rounded-xl bg-[#04070b] border border-gh-border text-[10.5px] font-mono flex items-center space-x-2">
+        <span class="w-2 h-2 rounded-full bg-gh-green animate-pulse"></span>
+        <span class="text-gh-muted">Concurrent Engine:</span>
+        <span class="text-gh-green font-extrabold" x-text="`${totalRunningMapsCount()} Running`"></span>
+        <span class="text-gh-muted">•</span>
+        <span class="text-gh-cyan font-extrabold" x-text="`${totalActiveUnitsAllMaps()} Total Active`"></span>
+      </div>
+      <button type="button" @click="spawnBurstAllRunningMaps(2)"
+        class="px-2.5 py-1 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-gh-purple text-[10.5px] font-extrabold transition"
+        title="Spawn 2 units on EVERY running Process Map simultaneously">
+        ⚡ Spawn 2x All Maps
+      </button>
+    </div>
+  </div>
+
+  <!-- TOP CONTROL TOOLBAR -->
+  <div class="px-5 py-2.5 bg-[#090d14] border-b border-gh-steel flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+    <!-- Left: Active Process Metadata, Line State & Transport Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center space-x-2 px-3 py-1 rounded-xl bg-[#04070b] border border-gh-steel">
+        <span class="text-sm">⛓</span>
+        <div>
+          <div class="text-[8.5px] font-mono uppercase tracking-wider text-gh-muted">Active Map</div>
+          <select x-model="selectedProcessId" @change="onSelectProcess($event.target.value)"
+            class="bg-transparent text-xs font-extrabold text-gh-cyan focus:outline-none cursor-pointer pr-1">
+            <template x-for="p in (state.processes || [])" :key="'proc_opt_' + p.process_id">
+              <option :value="p.process_id" x-text="`${p.title || p.process_id} (${p.family || 'PROCESS'})`" class="bg-[#0b1017] text-gh-text"></option>
+            </template>
+          </select>
+        </div>
+        <button type="button" @click="openEditProcessModal()"
+          class="px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.12] text-[10px] text-gh-muted hover:text-gh-cyan font-mono transition"
+          title="Edit Process Title, GVL Family & Token Prefix">✎</button>
+      </div>
+
+      <!-- Line State Pill -->
+      <template x-if="activeProcess()">
+        <div class="flex items-center space-x-2 px-2.5 py-1.5 rounded-xl border text-xs font-mono font-extrabold"
+          :class="activeProcess().state === 'RUNNING'
+            ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green'
+            : (activeProcess().state === 'PAUSED'
+              ? 'bg-amber-500/15 border-amber-500/40 text-gh-amber'
+              : 'bg-red-500/15 border-red-500/40 text-gh-coral')">
+          <span class="w-2 h-2 rounded-full"
+            :class="activeProcess().state === 'RUNNING' ? 'bg-gh-green animate-ping' : (activeProcess().state === 'PAUSED' ? 'bg-gh-amber' : 'bg-gh-coral')"></span>
+          <span x-text="activeProcess().state || 'RUNNING'"></span>
+          <span class="text-[10px] text-gh-muted font-normal" x-text="`• ${(activeProcess().active_tokens || []).length} in flight`"></span>
+        </div>
+      </template>
+
+      <!-- Line Transport Controls -->
+      <div class="flex items-center space-x-1.5">
+        <button type="button" @click="controlProcess('START')"
+          class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-gh-green text-xs font-extrabold flex items-center space-x-1 transition shadow-sm"
+          title="Start or Resume the bucket-brigade state machine">
+          <span>▶ Start / Resume</span>
+        </button>
+        <button type="button" @click="controlProcess('PAUSE')"
+          class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-gh-amber text-xs font-extrabold flex items-center space-x-1 transition"
+          title="Pause all active units in-place without losing cycle state">
+          <span>⏸ Pause</span>
+        </button>
+        <button type="button" @click="controlProcess('RESET')"
+          class="px-2.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral text-xs font-extrabold flex items-center space-x-1 transition"
+          title="Clear all in-flight units and reset all stations to FREE">
+          <span>⏹ Reset Line</span>
+        </button>
+      </div>
+
+      <!-- Spawn Unit / Cycle Controls -->
+      <div class="flex items-center space-x-1.5 pl-1 border-l border-gh-border">
+        <button id="btn-proc-spawn-unit" type="button" @click="spawnProcessToken('')"
+          class="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-gh-cyan text-gh-cyan text-xs font-extrabold flex items-center space-x-1 transition shadow-md"
+          title="Spawn a new unit/cycle at Step 10 (or queue immediately if Stage 1 is busy)">
+          <span>+ Spawn Unit / Cycle</span>
+        </button>
+        <button id="btn-proc-spawn-3x" type="button" @click="spawnBurstTokens(3)"
+          class="px-2.5 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-gh-purple text-[11px] font-extrabold transition"
+          title="Spawn 3 sequential Units to watch concurrent bucket-brigade handoffs across all stages">
+          ⚡ Spawn 3x Units
+        </button>
+      </div>
+    </div>
+
+    <!-- Right: 2D Scroll / Zoom Controls, Station / Step Builders, Delete Process & MariaDB Auto-Log -->
+    <div class="flex flex-wrap items-center gap-1.5">
+      <!-- Quick 2D Viewport Scroll & Compact Zoom Controls -->
+      <div class="flex items-center space-x-1 px-1.5 py-1 rounded-xl bg-[#04070b] border border-gh-border text-[10.5px] font-mono">
+        <button type="button" @click="scrollProcGrid(-480, 0)"
+          class="px-2 py-0.5 rounded bg-[#0d131d] hover:bg-[#162030] border border-gh-border text-gh-cyan font-bold transition"
+          title="Scroll 2D Grid Left (or Shift+Drag / Middle-Click Drag on Grid)">
+          ⟪ Left
+        </button>
+        <button type="button" @click="scrollProcGrid(480, 0)"
+          class="px-2 py-0.5 rounded bg-[#0d131d] hover:bg-[#162030] border border-gh-border text-gh-cyan font-bold transition"
+          title="Scroll 2D Grid Right (or Shift+Drag / Middle-Click Drag on Grid)">
+          Right ⟫
+        </button>
+        <button type="button" @click="toggleProcGridCompact()"
+          class="px-2 py-0.5 rounded border font-bold transition"
+          :class="procGridCompact
+            ? 'bg-cyan-500/20 border-gh-cyan text-gh-cyan'
+            : 'bg-[#0d131d] hover:bg-[#162030] border-gh-border text-gh-muted hover:text-gh-text'"
+          title="Toggle Compact / Fit Station Columns">
+          <span x-text="procGridCompact ? '🔍 Standard View' : '⊞ Fit / Compact View'"></span>
+        </button>
+      </div>
+
+      <button type="button" @click="openAddStationModal()"
+        class="px-2.5 py-1.5 rounded-xl bg-[#0d131d] hover:bg-[#131c2b] border border-gh-steel text-gh-text text-[11px] font-bold transition">
+        + Add Station Column
+      </button>
+      <button type="button" @click="openAddStepModal()"
+        class="px-2.5 py-1.5 rounded-xl bg-[#0d131d] hover:bg-[#131c2b] border border-gh-steel text-gh-text text-[11px] font-bold transition">
+        + Add Sequence Row
+      </button>
+      <button type="button" @click="openNewProcessModal()"
+        class="px-2.5 py-1.5 rounded-xl bg-[#0d131d] hover:bg-[#131c2b] border border-gh-border text-gh-muted hover:text-gh-text text-[11px] font-bold transition">
+        + New Process
+      </button>
+      <button id="btn-proc-delete-process" type="button" @click="deleteActiveProcess()"
+        class="px-2.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral text-[11px] font-extrabold transition"
+        title="Delete the currently selected process definition">
+        Delete Process
+      </button>
+
+      <!-- MariaDB Auto-Log Connector Selector -->
+      <template x-if="activeProcess()">
+        <div class="flex items-center space-x-1.5 px-2.5 py-1 rounded-xl bg-[#04070b] border border-gh-border text-[10.5px] font-mono">
+          <span class="text-gh-amber font-bold">🗄 Auto-Log DB:</span>
+          <select :value="activeProcess().mariadb_conn_id || ''"
+            @change="updateProcessMariaDb($event.target.value, activeProcess().mariadb_table || 'process_trace_log')"
+            class="bg-[#0b1017] border border-gh-border rounded px-1.5 py-0.5 text-gh-cyan font-bold focus:outline-none">
+            <option value="">Disabled (SHM Only)</option>
+            <template x-for="dbDev in processMariaDbConnectors()" :key="'pm_db_' + dbDev.name">
+              <option :value="dbDev.name" :selected="(activeProcess().mariadb_conn_id || '') === dbDev.name" x-text="`${dbDev.name} (${dbDev.ip_address})`"></option>
+            </template>
+          </select>
+          <input type="text" :value="activeProcess().mariadb_table || 'process_trace_log'"
+            @change="updateProcessMariaDb(activeProcess().mariadb_conn_id || '', $event.target.value)"
+            placeholder="Table name"
+            class="inp py-0.5 px-2 w-28 text-[10.5px] font-mono text-gh-text"
+            title="Target MariaDB table for non-blocking step & completion telemetry">
+          <button type="button" @click="jumpToProcessDataFrame()"
+            class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber font-bold hover:bg-amber-500/25 transition"
+            title="Open live Shared-Memory DataFrame mirror (<process_id>_pipeline)">
+            📊 SHM Table
+          </button>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE SCROLL AREA -->
+  <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+
+    <template x-if="activeProcess()">
+      <div class="space-y-4">
+
+        <!-- 2D STICKY-HEADER SCROLL VIEWPORT (HORIZONTAL + VERTICAL SCROLLING) -->
+        <div id="proc-grid-viewport"
+          @mousedown="onProcGridMouseDown($event)"
+          class="bg-[#080c12] border border-gh-steel rounded-2xl shadow-xl"
+          :class="procGridPanning ? 'cursor-grabbing' : ''"
+          style="overflow-x: auto; overflow-y: auto; max-height: calc(100vh - 290px); width: 100%; position: relative;">
+
+          <table class="border-collapse"
+            :style="`table-layout: fixed; width: ${(procGridCompact ? 175 : 210) + ((activeProcess().columns || []).length * (procGridCompact ? 190 : 245))}px; min-width: 100%;`">
+            <!-- STICKY TOP STATION COLUMN HEADERS (z-index: 20, top: 0) -->
+            <thead style="position: sticky; top: 0; z-index: 20;">
+              <tr class="bg-[#04070b] border-b border-gh-steel">
+                <!-- STICKY TOP-LEFT CORNER CELL (position: sticky; top: 0; left: 0; z-index: 30) -->
+                <th class="px-3.5 py-3 text-left border-r border-b border-gh-steel align-top bg-[#04070b]"
+                  :style="`position: sticky; top: 0; left: 0; z-index: 30; width: ${procGridCompact ? 175 : 210}px; min-width: ${procGridCompact ? 175 : 210}px; max-width: ${procGridCompact ? 175 : 210}px; box-shadow: 2px 2px 6px rgba(0,0,0,0.55);`">
+                  <div class="text-[9.5px] font-mono uppercase tracking-wider text-gh-muted">Sequence Row</div>
+                  <div class="text-xs font-extrabold text-gh-text mt-0.5">STEP / ACTION</div>
+                  <div class="mt-1 text-[9.5px] font-mono text-gh-cyan truncate">
+                    Prefix: <span class="text-gh-amber font-bold" x-text="activeProcess().token_prefix || 'UNIT_'"></span>
+                  </div>
+                  <div class="mt-0.5 text-[8.5px] font-mono text-gh-muted truncate" title="Drag ⠿ Cards/Rows/Columns to Reorder • Ctrl+Drag to Copy • Shift+Drag to Pan">
+                    ⠿ Drag Cards/Rows • Ctrl=Copy
+                  </div>
+                </th>
+
+                <!-- STICKY TOP STATION HEADERS (position: sticky; top: 0; z-index: 20; Draggable Left/Right) -->
+                <template x-for="(col, cIdx) in (activeProcess().columns || [])" :key="'col_hdr_' + col.col_id">
+                  <th draggable="true"
+                    @dragstart="onProcStationDragStart($event, col, cIdx)"
+                    @dragend="onProcDragEnd()"
+                    @dragover.prevent="onProcStationDragOver($event, col)"
+                    @drop.prevent="onProcStationDrop($event, col, cIdx)"
+                    class="px-3 py-2.5 text-left border-r border-b border-gh-steel align-top transition overflow-hidden"
+                    :style="`position: sticky; top: 0; z-index: 20; width: ${procGridCompact ? 190 : 245}px; min-width: ${procGridCompact ? 190 : 245}px; max-width: ${procGridCompact ? 190 : 245}px; box-shadow: 0 2px 6px rgba(0,0,0,0.45);`"
+                    :class="[
+                      col.status === 'BUSY' ? 'bg-[#071923]' : (col.status === 'HOLDING' ? 'bg-[#191206]' : (col.status === 'FAULT' ? 'bg-[#1b080c]' : 'bg-[#060a10]')),
+                      (procDragState.active && procDragState.type === 'station' && procDragState.hoverStationColId === col.col_id) ? 'ring-2 ring-inset ring-gh-cyan' : ''
+                    ]">
+                    <div class="flex items-start justify-between gap-1.5">
+                      <div class="flex items-center space-x-1.5 min-w-0 flex-1">
+                        <span class="text-gh-muted hover:text-gh-cyan cursor-grab active:cursor-grabbing text-xs font-mono shrink-0"
+                          title="Drag Station Column header left or right to reorder stages">⠿</span>
+                        <span class="text-base shrink-0" x-text="stationIconGlyph(col.icon_type)"></span>
+                        <div class="min-w-0 flex-1">
+                          <div class="text-xs font-extrabold text-gh-text truncate" :title="col.name" x-text="col.name"></div>
+                          <div class="text-[9px] font-mono text-gh-muted truncate" x-text="col.col_id"></div>
+                        </div>
+                      </div>
+                      <div class="flex items-center space-x-1 shrink-0">
+                        <button type="button" @click="openEditStationModal(col)"
+                          class="px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.12] border border-gh-border text-[9.5px] text-gh-muted hover:text-gh-cyan transition"
+                          title="Edit or Delete Station Column">✎</button>
+                        <button type="button" @click="deleteStationColumn(col.col_id)"
+                          class="px-1.5 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-[9.5px] text-gh-coral font-bold transition"
+                          title="Delete Station Column">✕</button>
+                      </div>
+                    </div>
+
+                    <!-- Linked Field Device IP Dropdown -->
+                    <div x-show="!procGridCompact" class="mt-1.5 flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg bg-[#04070b] border border-gh-border text-[9.5px] font-mono overflow-hidden">
+                      <span class="text-gh-muted shrink-0">IP:</span>
+                      <select :value="col.ip_address || '127.0.0.1'"
+                        @change="quickChangeStationDevice(col, $event.target.value)"
+                        class="bg-transparent text-gh-cyan font-bold focus:outline-none cursor-pointer truncate flex-1 text-right">
+                        <option value="127.0.0.1" :selected="(col.ip_address || '127.0.0.1') === '127.0.0.1'" class="bg-[#0b1017] text-gh-text">127.0.0.1 (Local Node)</option>
+                        <template x-for="dev in processStationDevices()" :key="'st_dev_' + col.col_id + '_' + dev.name">
+                          <option :value="dev.ip_address || '127.0.0.1'"
+                            :selected="col.ip_address === dev.ip_address"
+                            x-text="`${dev.ip_address} (${dev.name}${dev.protocol === 'MECHLINK' ? ' • MechLink' : ''})`"
+                            class="bg-[#0b1017] text-gh-text"></option>
+                        </template>
+                      </select>
+                    </div>
+
+                    <!-- LIVE STATION STATUS PILL (FREE / BUSY / HOLDING / FAULT) -->
+                    <div class="mt-1.5">
+                      <!-- FREE (Green) -->
+                      <template x-if="!col.status || col.status === 'FREE'">
+                        <div class="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-gh-green text-[10px] font-mono font-extrabold flex items-center justify-between">
+                          <span class="flex items-center space-x-1.5">
+                            <span class="w-2 h-2 rounded-full bg-gh-green"></span>
+                            <span>FREE</span>
+                          </span>
+                          <span class="text-[8.5px] text-emerald-300/80 font-normal">Ready</span>
+                        </div>
+                      </template>
+
+                      <!-- BUSY (Cyan Pulsing) -->
+                      <template x-if="col.status === 'BUSY'">
+                        <div class="px-2 py-1 rounded-lg bg-cyan-500/20 border border-gh-cyan text-gh-cyan text-[10px] font-mono font-extrabold flex items-center justify-between animate-pulse shadow-sm overflow-hidden">
+                          <span class="flex items-center space-x-1.5 truncate min-w-0">
+                            <span class="w-2 h-2 rounded-full bg-gh-cyan animate-ping shrink-0"></span>
+                            <span class="truncate" x-text="col.status_detail || `BUSY • ${col.active_token_id}`"></span>
+                          </span>
+                          <span class="text-[8.5px] text-cyan-200 shrink-0 ml-1" x-text="`S${col.active_step_num}`"></span>
+                        </div>
+                      </template>
+
+                      <!-- HOLDING (Amber Pulsing - Waiting on Downstream) -->
+                      <template x-if="col.status === 'HOLDING'">
+                        <div class="px-2 py-1 rounded-lg bg-amber-500/20 border border-gh-amber text-gh-amber text-[9.5px] font-mono font-extrabold flex flex-col gap-0.5 animate-pulse shadow-sm overflow-hidden">
+                          <div class="flex items-center justify-between gap-1">
+                            <span class="flex items-center space-x-1.5 truncate min-w-0">
+                              <span class="w-2 h-2 rounded-full bg-gh-amber animate-ping shrink-0"></span>
+                              <span class="truncate" x-text="`HOLDING • ${col.active_token_id}`"></span>
+                            </span>
+                            <span class="text-[8.5px] shrink-0" x-text="`S${col.active_step_num}`"></span>
+                          </div>
+                          <div class="text-[8px] text-amber-200/90 font-normal truncate" x-text="`Waiting on ${col.waiting_on_station || 'Downstream Stage'}`"></div>
+                        </div>
+                      </template>
+
+                      <!-- FAULT / TIMEOUT (Red) -->
+                      <template x-if="col.status === 'FAULT'">
+                        <div class="px-2 py-1 rounded-lg bg-red-500/20 border border-gh-coral text-gh-coral text-[10px] font-mono font-extrabold flex items-center justify-between animate-pulse overflow-hidden">
+                          <span class="flex items-center space-x-1.5 truncate">
+                            <span class="w-2 h-2 rounded-full bg-gh-coral shrink-0"></span>
+                            <span class="truncate" x-text="`FAULT / TIMEOUT • ${col.active_token_id || ''}`"></span>
+                          </span>
+                        </div>
+                      </template>
+                    </div>
+                  </th>
+                </template>
+              </tr>
+            </thead>
+
+            <!-- SEQUENCE STEP ROWS (GROUPED BY STEP_NUM WITH MULTI-COLUMN CONTINGENT ACTIONS & BETWEEN-ROW DROP ZONES) -->
+            <tbody class="divide-y divide-gh-steel/70">
+              <template x-for="(rowGroup, rIdx) in groupedStepRows()" :key="'step_grp_' + rowGroup.step_num">
+                <tr class="hover:bg-white/[0.01] transition relative"
+                  :class="rowGroup.isContingent ? 'bg-purple-500/[0.03]' : ''">
+
+                  <!-- STICKY LEFT STEP COLUMN (position: sticky; left: 0; z-index: 15; Draggable Row Header) -->
+                  <td class="p-0 border-r border-gh-steel bg-[#06090f] align-top overflow-hidden relative"
+                    :style="`position: sticky; left: 0; z-index: 15; width: ${procGridCompact ? 175 : 210}px; min-width: ${procGridCompact ? 175 : 210}px; max-width: ${procGridCompact ? 175 : 210}px; box-shadow: 2px 0 6px rgba(0,0,0,0.45);`"
+                    @dragover.prevent="onProcRowHeaderDragOver($event, rowGroup.step_num)"
+                    @drop.prevent="onProcRowHeaderDrop($event, rowGroup.step_num)"
+                    :class="procDragState.hoverRowStepNum === rowGroup.step_num ? 'ring-2 ring-inset ring-gh-cyan bg-[#0a1422]' : ''">
+
+                    <!-- Top Between-Row Insertion Drop Bar (insert_index = rIdx) -->
+                    <div x-show="procDragState.active && (procDragState.type === 'card' || procDragState.type === 'row')"
+                      @dragover.prevent.stop="onProcBetweenRowDragOver($event, rIdx, '')"
+                      @drop.prevent.stop="onProcBetweenRowDrop($event, rIdx, '')"
+                      class="w-full transition-all flex items-center justify-center font-mono text-[8.5px] font-extrabold cursor-copy"
+                      :class="procDragState.hoverInsertIdx === rIdx
+                        ? 'h-5 bg-emerald-500/30 border-y border-gh-green text-gh-green'
+                        : 'h-2 bg-cyan-500/10 hover:bg-emerald-500/25 text-transparent'">
+                      <span x-show="procDragState.hoverInsertIdx === rIdx">⬇ Insert Row Before Step <span x-text="rowGroup.step_num"></span></span>
+                    </div>
+
+                    <!-- Draggable Step Row Header Body -->
+                    <div draggable="true"
+                      @dragstart="onProcRowDragStart($event, rowGroup)"
+                      @dragend="onProcDragEnd()"
+                      class="px-3 py-2.5 cursor-grab active:cursor-grabbing">
+                      <div class="flex items-center justify-between gap-1">
+                        <div class="flex items-center space-x-1.5 min-w-0">
+                          <span class="text-gh-muted hover:text-gh-cyan text-xs font-mono shrink-0"
+                            title="Drag Step Row up/down or between rows to reorder sequence">⠿</span>
+                          <span class="px-2 py-0.5 rounded font-mono text-[10.5px] font-extrabold shrink-0"
+                            :class="rowGroup.isContingent
+                              ? 'bg-amber-500/20 border border-amber-500/50 text-gh-amber'
+                              : 'bg-purple-500/15 border border-purple-500/40 text-gh-purple'"
+                            x-text="`Step ${rowGroup.step_num}`"></span>
+                        </div>
+                        <div class="flex items-center space-x-1 shrink-0">
+                          <button type="button" @click.stop="openEditStepModal(rowGroup.primaryCard)"
+                            class="px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.12] border border-gh-border text-[9.5px] text-gh-muted hover:text-gh-cyan"
+                            title="Edit Step Action">✎</button>
+                          <button type="button" @click.stop="deleteStepRow(rowGroup.step_num)"
+                            class="px-1.5 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-[9.5px] text-gh-coral font-bold"
+                            title="Delete Entire Sequence Step Row">✕</button>
+                        </div>
+                      </div>
+
+                      <!-- Contingent Row Badge when 2+ Stage Columns are active in this Step Row -->
+                      <template x-if="rowGroup.isContingent">
+                        <div class="mt-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber font-mono text-[8.5px] font-extrabold flex items-center space-x-1 truncate"
+                          :title="`Contingent AND-Join: All ${rowGroup.cards.length} stages in Step ${rowGroup.step_num} execute in parallel and must complete before advancing`">
+                          <span>⚡ PARALLEL / CONTINGENT</span>
+                          <span class="px-1 rounded bg-black/40 text-white" x-text="`${rowGroup.cards.length}x`"></span>
+                        </div>
+                      </template>
+
+                      <div class="text-xs font-bold text-gh-text mt-1 truncate"
+                        :title="rowGroup.primaryTitle"
+                        x-text="rowGroup.primaryTitle"></div>
+                      <div class="text-[9px] font-mono text-gh-muted mt-0.5 truncate"
+                        :title="rowGroup.stationSummary"
+                        x-text="rowGroup.stationSummary"></div>
+                    </div>
+
+                    <!-- Bottom Between-Row Insertion Drop Bar (insert_index = rIdx + 1) -->
+                    <div x-show="procDragState.active && (procDragState.type === 'card' || procDragState.type === 'row')"
+                      @dragover.prevent.stop="onProcBetweenRowDragOver($event, rIdx + 1, '')"
+                      @drop.prevent.stop="onProcBetweenRowDrop($event, rIdx + 1, '')"
+                      class="w-full transition-all flex items-center justify-center font-mono text-[8.5px] font-extrabold cursor-copy"
+                      :class="procDragState.hoverInsertIdx === (rIdx + 1)
+                        ? 'h-5 bg-emerald-500/30 border-y border-gh-green text-gh-green'
+                        : 'h-2 bg-cyan-500/10 hover:bg-emerald-500/25 text-transparent'">
+                      <span x-show="procDragState.hoverInsertIdx === (rIdx + 1)">⬇ Insert Row After Step <span x-text="rowGroup.step_num"></span></span>
+                    </div>
+                  </td>
+
+                  <!-- Station Intersection Cells -->
+                  <template x-for="(col, cIdx) in (activeProcess().columns || [])" :key="'cell_' + rowGroup.step_num + '_' + col.col_id">
+                    <td class="p-0 border-r border-gh-steel/50 align-top transition overflow-hidden relative"
+                      :style="`width: ${procGridCompact ? 190 : 245}px; min-width: ${procGridCompact ? 190 : 245}px; max-width: ${procGridCompact ? 190 : 245}px;`"
+                      @dragover.prevent="onProcCellDragOver($event, rowGroup.step_num, col.col_id)"
+                      @drop.prevent="onProcCellDrop($event, rowGroup.step_num, col.col_id)"
+                      :class="[
+                        cardInCell(rowGroup, col.col_id)
+                          ? (tokenInStepCell(rowGroup.step_num, col.col_id)
+                            ? (tokenInStepCell(rowGroup.step_num, col.col_id).state === 'HOLDING' ? 'bg-amber-500/10' : 'bg-cyan-500/10')
+                            : 'bg-[#0b111c]')
+                          : 'bg-[#05080d]/60',
+                        procDragState.hoverCellKey === `${rowGroup.step_num}:${col.col_id}` ? 'ring-2 ring-inset ring-gh-cyan bg-cyan-500/15' : ''
+                      ]">
+
+                      <!-- Top Between-Row Drop Strip for this Column (insert_index = rIdx) -->
+                      <div x-show="procDragState.active && (procDragState.type === 'card' || procDragState.type === 'row')"
+                        @dragover.prevent.stop="onProcBetweenRowDragOver($event, rIdx, col.col_id)"
+                        @drop.prevent.stop="onProcBetweenRowDrop($event, rIdx, col.col_id)"
+                        class="w-full transition-all flex items-center justify-center font-mono text-[8.5px] font-extrabold cursor-copy"
+                        :class="procDragState.hoverInsertIdx === rIdx
+                          ? 'h-5 bg-emerald-500/30 border-y border-gh-green text-gh-green'
+                          : 'h-2 bg-cyan-500/10 hover:bg-emerald-500/25 text-transparent'">
+                        <span x-show="procDragState.hoverInsertIdx === rIdx"
+                          x-text="procDragState.hoverInsertColId === col.col_id ? `⬇ Insert Here in ${col.name}` : '⬇ Insert New Step Row'"></span>
+                      </div>
+
+                      <!-- Horizontal Contingent Connector Line across spanned columns when 2+ cards exist in this row -->
+                      <div x-show="isColBetweenContingent(rowGroup, cIdx)"
+                        class="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 h-0.5 bg-gradient-to-r from-amber-500/45 via-purple-500/60 to-amber-500/45 z-0"></div>
+
+                      <div class="p-2 relative z-10">
+                        <!-- ACTIVE ASSIGNED ACTION CARD IN THIS CELL -->
+                        <template x-if="cardInCell(rowGroup, col.col_id)">
+                          <div draggable="true"
+                            @dragstart="onProcCardDragStart($event, cardInCell(rowGroup, col.col_id))"
+                            @dragend="onProcDragEnd()"
+                            @click="openEditStepModal(cardInCell(rowGroup, col.col_id))"
+                            class="rounded-xl p-2 border cursor-pointer transition shadow-sm overflow-hidden"
+                            :class="tokenInStepCell(rowGroup.step_num, col.col_id)
+                              ? (tokenInStepCell(rowGroup.step_num, col.col_id).state === 'HOLDING'
+                                ? 'bg-[#191308] border-gh-amber shadow-amber-500/10'
+                                : (tokenInStepCell(rowGroup.step_num, col.col_id).state === 'FAULT'
+                                  ? 'bg-[#1c090c] border-gh-coral'
+                                  : 'bg-[#081824] border-gh-cyan shadow-cyan-500/10'))
+                              : (rowGroup.isContingent
+                                ? 'bg-[#111524] border-amber-500/50 hover:border-gh-cyan'
+                                : 'bg-[#0d1420] border-gh-steel hover:border-gh-cyan')">
+
+                            <!-- Card Header: Drag Grip ⠿ + Title + Advance Condition Badge + Quick Delete Card -->
+                            <div class="flex items-center justify-between gap-1 min-w-0">
+                              <div class="flex items-center space-x-1 min-w-0 flex-1">
+                                <span class="text-gh-muted hover:text-gh-cyan cursor-grab active:cursor-grabbing text-[11px] font-mono shrink-0"
+                                  title="Drag Action Card to another cell or between rows (Hold Ctrl/Alt to Copy)">⠿</span>
+                                <span class="text-[10.5px] font-extrabold text-gh-text truncate flex-1 min-w-0"
+                                  :title="cardInCell(rowGroup, col.col_id).title || cardInCell(rowGroup, col.col_id).label"
+                                  x-text="cardInCell(rowGroup, col.col_id).title || cardInCell(rowGroup, col.col_id).label || `Step ${rowGroup.step_num}`"></span>
+                              </div>
+                              <div class="flex items-center space-x-1 shrink-0">
+                                <span class="px-1.5 py-0.2 rounded text-[8.5px] font-mono font-bold shrink-0 max-w-[82px] truncate"
+                                  style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                                  :title="formatAdvanceBadge(cardInCell(rowGroup, col.col_id))"
+                                  :class="cardInCell(rowGroup, col.col_id).advance_mode === 'ACK'
+                                    ? 'bg-emerald-500/15 border border-emerald-500/40 text-gh-green'
+                                    : (cardInCell(rowGroup, col.col_id).advance_mode === 'GLOBAL_COND'
+                                      ? 'bg-purple-500/15 border border-purple-500/40 text-gh-purple'
+                                      : 'bg-blue-500/15 border border-blue-500/40 text-gh-cyan')"
+                                  x-text="formatAdvanceBadge(cardInCell(rowGroup, col.col_id))"></span>
+                                <button type="button"
+                                  @click.stop="deleteStepCard(rowGroup.step_num, col.col_id)"
+                                  class="px-1 py-0.2 rounded bg-red-500/10 hover:bg-red-500/25 text-[8.5px] text-gh-coral font-bold transition"
+                                  title="Remove this Stage Action card from Step">✕</button>
+                              </div>
+                            </div>
+
+                            <!-- Contingent AND-Join Indicator Pill on Card when 2+ stages act in this Step Row -->
+                            <template x-if="rowGroup.isContingent">
+                              <div class="mt-1 flex items-center justify-between px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-[8px] font-mono text-gh-amber font-bold">
+                                <span>⚡ CONTINGENT AND-JOIN</span>
+                                <span x-show="tokenInStepCell(rowGroup.step_num, col.col_id) && isCellCompletedForToken(tokenInStepCell(rowGroup.step_num, col.col_id), col.col_id)"
+                                  class="text-gh-green font-extrabold">✓ SYNC READY</span>
+                              </div>
+                            </template>
+
+                            <!-- RPC Command / Block Call / Global Expression / Handoff -->
+                            <div class="mt-1 px-2 py-0.5 rounded bg-[#04070b] border border-gh-border/90 font-mono text-[9.5px] text-gh-cyan truncate"
+                              style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                              :title="cardInCell(rowGroup, col.col_id).rpc_command"
+                              x-text="cardInCell(rowGroup, col.col_id).rpc_command || 'noop()'"></div>
+
+                            <!-- Condition / Timeout Sub-Row -->
+                            <div class="mt-1 flex items-center justify-between gap-1 text-[8.5px] font-mono text-gh-muted overflow-hidden">
+                              <span x-show="cardInCell(rowGroup, col.col_id).advance_mode === 'GLOBAL_COND'"
+                                class="text-gh-purple font-bold truncate flex-1 min-w-0"
+                                style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
+                                :title="cardInCell(rowGroup, col.col_id).condition_expr"
+                                x-text="`Cond: ${cardInCell(rowGroup, col.col_id).condition_expr}`"></span>
+                              <span x-show="cardInCell(rowGroup, col.col_id).advance_mode !== 'GLOBAL_COND'" class="truncate"
+                                x-text="`Hold: ${cardInCell(rowGroup, col.col_id).duration_ms || 0} ms`"></span>
+                              <span class="shrink-0" x-text="`Max: ${cardInCell(rowGroup, col.col_id).timeout_ms || 10000}ms`"></span>
+                            </div>
+
+                            <!-- LIVE TOKEN BADGE INSIDE CELL -->
+                            <template x-if="tokenInStepCell(rowGroup.step_num, col.col_id)">
+                              <div class="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between gap-1.5 overflow-hidden">
+                                <div class="flex items-center space-x-1.5 min-w-0">
+                                  <span class="w-2 h-2 rounded-full animate-ping shrink-0"
+                                    :class="tokenInStepCell(rowGroup.step_num, col.col_id).state === 'HOLDING' ? 'bg-gh-amber' : 'bg-gh-cyan'"></span>
+                                  <span class="px-1.5 py-0.5 rounded font-mono text-[10px] font-extrabold truncate"
+                                    :class="tokenInStepCell(rowGroup.step_num, col.col_id).state === 'HOLDING'
+                                      ? 'bg-amber-500/25 text-gh-amber border border-amber-500/50'
+                                      : 'bg-cyan-500/25 text-gh-cyan border border-cyan-500/50'"
+                                    x-text="tokenInStepCell(rowGroup.step_num, col.col_id).token_id"></span>
+                                </div>
+                                <div class="text-right font-mono shrink-0">
+                                  <div class="text-[9.5px] font-extrabold"
+                                    :class="tokenInStepCell(rowGroup.step_num, col.col_id).state === 'HOLDING' ? 'text-gh-amber' : 'text-gh-cyan'"
+                                    x-text="`${((tokenInStepCell(rowGroup.step_num, col.col_id).elapsed_step_ms || 0) / 1000).toFixed(1)}s`"></div>
+                                  <div class="text-[8px] uppercase"
+                                    :class="tokenInStepCell(rowGroup.step_num, col.col_id).state === 'HOLDING' ? 'text-amber-300' : 'text-gh-muted'"
+                                    x-text="isCellCompletedForToken(tokenInStepCell(rowGroup.step_num, col.col_id), col.col_id) ? 'SYNC WAIT' : tokenInStepCell(rowGroup.step_num, col.col_id).state"></div>
+                                </div>
+                              </div>
+                            </template>
+                          </div>
+                        </template>
+
+                        <!-- EMPTY CELL: CLICK TO ADD CONTINGENT STAGE ACTION OR DROP DRAGGED CARD HERE -->
+                        <template x-if="!cardInCell(rowGroup, col.col_id)">
+                          <div @click="openAddContingentStepModal(rowGroup.step_num, col.col_id)"
+                            class="h-16 rounded-xl border border-dashed flex flex-col items-center justify-center cursor-pointer group transition px-2 text-center"
+                            :class="procDragState.hoverCellKey === `${rowGroup.step_num}:${col.col_id}`
+                              ? 'border-gh-cyan bg-cyan-500/15 text-gh-cyan'
+                              : 'border-gh-border/40 hover:border-gh-cyan/60 hover:bg-white/[0.03]'"
+                            :title="`Click to add a parallel/contingent action in Step ${rowGroup.step_num} on ${col.name} (or drop a dragged card here)`">
+                            <span class="text-[9.5px] font-mono font-extrabold transition truncate"
+                              :class="procDragState.hoverCellKey === `${rowGroup.step_num}:${col.col_id}`
+                                ? 'text-gh-cyan'
+                                : 'text-gh-muted/40 group-hover:text-gh-cyan'">
+                              + Add Contingent Action
+                            </span>
+                            <span class="text-[8px] font-mono text-transparent group-hover:text-gh-muted transition truncate">
+                              Step <span x-text="rowGroup.step_num"></span> • <span x-text="col.name"></span>
+                            </span>
+                          </div>
+                        </template>
+                      </div>
+
+                      <!-- Bottom Between-Row Drop Strip for this Column (insert_index = rIdx + 1) -->
+                      <div x-show="procDragState.active && (procDragState.type === 'card' || procDragState.type === 'row')"
+                        @dragover.prevent.stop="onProcBetweenRowDragOver($event, rIdx + 1, col.col_id)"
+                        @drop.prevent.stop="onProcBetweenRowDrop($event, rIdx + 1, col.col_id)"
+                        class="w-full transition-all flex items-center justify-center font-mono text-[8.5px] font-extrabold cursor-copy"
+                        :class="procDragState.hoverInsertIdx === (rIdx + 1)
+                          ? 'h-5 bg-emerald-500/30 border-y border-gh-green text-gh-green'
+                          : 'h-2 bg-cyan-500/10 hover:bg-emerald-500/25 text-transparent'">
+                        <span x-show="procDragState.hoverInsertIdx === (rIdx + 1)"
+                          x-text="procDragState.hoverInsertColId === col.col_id ? `⬇ Insert Here in ${col.name}` : '⬇ Insert New Step Row'"></span>
+                      </div>
+
+                    </td>
+                  </template>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- LIVE IN-FLIGHT UNIT STRIP & GANTT HISTORY BAR -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+
+          <!-- Left 2 Cols: Active In-Flight Units & Station Gantt Progress -->
+          <div class="lg:col-span-2 bg-[#080c12] border border-gh-steel rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center space-x-2">
+                <span class="text-sm font-extrabold text-gh-cyan uppercase tracking-wider">Live In-Flight Units &amp; Stage Gantt</span>
+                <span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/40 text-gh-cyan font-mono text-[10px] font-extrabold"
+                  x-text="`${(activeProcess().active_tokens || []).length} Active`"></span>
+              </div>
+              <div class="text-[10.5px] font-mono text-gh-muted">
+                Pipeline DataFrame: <code class="text-gh-amber font-bold" x-text="`${activeProcess().process_id}_pipeline`"></code>
+              </div>
+            </div>
+
+            <template x-if="(activeProcess().active_tokens || []).length === 0">
+              <div class="py-5 text-center rounded-xl bg-[#05080d] border border-gh-border/60 text-xs text-gh-muted">
+                No units currently in flight on <strong class="text-gh-cyan" x-text="activeProcess().title"></strong>. Click <button type="button" @click="spawnBurstTokens(3)" class="text-gh-cyan underline font-extrabold">⚡ Spawn 3x Units</button> or <button type="button" @click="spawnProcessToken('')" class="text-gh-green underline font-extrabold">+ Spawn Unit / Cycle</button>.
+              </div>
+            </template>
+
+            <div class="space-y-2">
+              <template x-for="tok in (activeProcess().active_tokens || [])" :key="'flight_tok_' + tok.token_id">
+                <div class="p-3 rounded-xl bg-[#05080d] border flex flex-col gap-2 transition"
+                  :class="tok.state === 'HOLDING' ? 'border-amber-500/50' : (tok.state === 'FAULT' ? 'border-red-500/50' : 'border-gh-steel')">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div class="flex items-center space-x-2">
+                      <span class="px-2.5 py-0.5 rounded-lg font-extrabold"
+                        :class="tok.state === 'HOLDING'
+                          ? 'bg-amber-500/20 border border-amber-500/50 text-gh-amber'
+                          : (tok.state === 'QUEUED'
+                            ? 'bg-purple-500/20 border border-purple-500/50 text-gh-purple'
+                            : 'bg-cyan-500/20 border border-cyan-500/50 text-gh-cyan')"
+                        x-text="tok.token_id"></span>
+                      <span class="font-bold text-gh-text" x-text="tok.current_station_name || stationNameById(tok.current_col_id)"></span>
+                      <span class="text-gh-muted" x-text="`• Step ${tok.current_step_num}`"></span>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                      <span class="px-2 py-0.5 rounded text-[10px] font-extrabold"
+                        :class="tok.state === 'HOLDING'
+                          ? 'bg-amber-500/15 text-gh-amber'
+                          : (tok.state === 'QUEUED' ? 'bg-purple-500/15 text-gh-purple' : 'bg-emerald-500/15 text-gh-green')"
+                        x-text="tok.state === 'HOLDING' ? 'HOLDING (Downstream Busy)' : tok.state"></span>
+                      <span class="text-gh-cyan font-bold" x-text="`Step: ${((tok.elapsed_step_ms || 0) / 1000).toFixed(1)}s`"></span>
+                      <span class="text-gh-muted" x-text="`Total Cycle: ${((tok.total_line_ms || 0) / 1000).toFixed(1)}s`"></span>
+                    </div>
+                  </div>
+
+                  <!-- Multi-Step Horizontal Gantt Progress Bar (Grouped by Distinct Step Rows) -->
+                  <div class="grid gap-1" :style="`grid-template-columns: repeat(${Math.max(1, groupedStepRows().length)}, minmax(0, 1fr))`">
+                    <template x-for="(stepGrp, sIdx) in groupedStepRows()" :key="'gantt_' + tok.token_id + '_' + stepGrp.step_num">
+                      <div class="px-2 py-1 rounded border text-[9.5px] font-mono truncate flex items-center justify-between"
+                        :class="sIdx < tok.current_row
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-gh-green font-bold'
+                          : (sIdx === tok.current_row
+                            ? (tok.state === 'HOLDING'
+                              ? 'bg-amber-500/25 border-gh-amber text-gh-amber font-extrabold animate-pulse'
+                              : 'bg-cyan-500/25 border-gh-cyan text-gh-cyan font-extrabold animate-pulse')
+                            : 'bg-[#090d14] border-gh-border/60 text-gh-muted')">
+                        <span class="truncate" x-text="`S${stepGrp.step_num} ${stepGrp.stationSummary}`"></span>
+                        <span x-show="sIdx < tok.current_row">✓</span>
+                        <span x-show="sIdx === tok.current_row">●</span>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Right Col: Recently Completed Cycles / Units & SDK Quick Reference -->
+          <div class="bg-[#080c12] border border-gh-steel rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-extrabold text-gh-green uppercase tracking-wider">RECENTLY COMPLETED CYCLES / UNITS</span>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-gh-green font-mono text-[10px] font-bold"
+                  x-text="`${(activeProcess().completed_tokens || []).length} Done`"></span>
+              </div>
+
+              <template x-if="(activeProcess().completed_tokens || []).length === 0">
+                <div class="py-4 text-center rounded-xl bg-[#05080d] border border-gh-border/60 text-[11px] text-gh-muted">
+                  Completed units/cycles will appear here with total cycle time.
+                </div>
+              </template>
+
+              <div class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                <template x-for="doneTok in (activeProcess().completed_tokens || []).slice().reverse()" :key="'done_tok_' + doneTok.token_id + '_' + doneTok.total_line_ms">
+                  <div class="px-3 py-1.5 rounded-lg bg-[#05080d] border border-emerald-500/30 flex items-center justify-between text-[11px] font-mono">
+                    <span class="text-gh-green font-extrabold" x-text="`✓ ${doneTok.token_id}`"></span>
+                    <span class="text-gh-muted" x-text="`${(doneTok.history || []).length} steps`"></span>
+                    <span class="text-gh-cyan font-bold" x-text="`${((doneTok.total_line_ms || 0) / 1000).toFixed(2)}s total`"></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- Dlang SDK Callout -->
+            <div class="p-3 rounded-xl bg-[#05080d] border border-gh-border space-y-1 font-mono text-[10px]">
+              <div class="text-gh-purple font-extrabold uppercase">Dlang SDK &amp; Cross-Process Handoff (`proc.*`)</div>
+              <div class="text-gh-cyan truncate" x-text="`proc.spawn(&quot;${activeProcess().process_id}&quot;, &quot;${(activeProcess().token_prefix || 'UNIT_')}&quot;);`"></div>
+              <div class="text-gh-green truncate" x-text="`proc.isStationFree(&quot;${activeProcess().process_id}&quot;, &quot;${((activeProcess().columns && activeProcess().columns[0]) ? activeProcess().columns[0].col_id : 'col_stage1')}&quot;)`"></div>
+              <div class="text-gh-amber truncate" x-text="`proc.activeCount(&quot;${activeProcess().process_id}&quot;)`"></div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </template>
+  </div>
+
+  <!-- MODAL: ADD / EDIT STAGE ACTION (SEQUENCE ROW OR CONTINGENT STAGE ACTION) -->
+  <div x-show="procStepModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div @click.away="procStepModalOpen = false" class="bg-[#090d14] border border-gh-steel rounded-2xl w-full max-w-xl p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <div class="text-sm font-extrabold text-gh-cyan uppercase"
+          x-text="procStepForm.isEdit ? `Edit Stage Action • Step ${procStepForm.step_num}` : `Add Stage Action • Step ${procStepForm.step_num}`"></div>
+        <button type="button" @click="procStepModalOpen = false" class="text-gh-muted hover:text-white text-sm font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3 text-xs">
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Step Number (10, 20, 30...)</label>
+          <input type="number" step="10" x-model.number="procStepForm.step_num" class="inp w-full px-3 py-1.5 font-mono font-bold text-gh-cyan">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Assigned Station Column</label>
+          <select x-model="procStepForm.column_id" class="inp w-full px-3 py-1.5 font-mono font-bold text-gh-text">
+            <template x-for="c in ((activeProcess() && activeProcess().columns) || [])" :key="'modal_col_' + c.col_id">
+              <option :value="c.col_id" x-text="`${c.name} (${c.col_id})`"></option>
+            </template>
+          </select>
+        </div>
+        <div class="col-span-2">
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Action Card Title</label>
+          <input type="text" x-model="procStepForm.title" placeholder="e.g., Primary Process Cycle" class="inp w-full px-3 py-1.5 text-gh-text font-bold">
+        </div>
+
+        <!-- Action Type Selector & Quick-Insert Helpers (RPC / Local Block / Global Assignment / Cross-Process Handoff) -->
+        <div class="col-span-2 space-y-2 p-3 rounded-xl bg-[#05080d] border border-gh-border">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-[10px] font-mono uppercase text-gh-cyan font-bold">Step Action Type</label>
+            <div class="inline-flex flex-wrap rounded-lg bg-[#0b1017] border border-gh-border p-0.5 text-[10px] font-mono">
+              <button type="button" @click="setStepActionMode('RPC')"
+                :class="procStepForm.action_type === 'RPC' ? 'bg-cyan-500/20 text-gh-cyan font-extrabold' : 'text-gh-muted hover:text-gh-text'"
+                class="px-2 py-0.5 rounded transition">1. Remote RPC Block (Field Device)</button>
+              <button type="button" @click="setStepActionMode('BLOCK')"
+                :class="procStepForm.action_type === 'BLOCK' ? 'bg-purple-500/20 text-gh-purple font-extrabold' : 'text-gh-muted hover:text-gh-text'"
+                class="px-2 py-0.5 rounded transition">2. Local Function Block</button>
+              <button type="button" @click="setStepActionMode('GLOBAL')"
+                :class="procStepForm.action_type === 'GLOBAL' ? 'bg-emerald-500/20 text-gh-green font-extrabold' : 'text-gh-muted hover:text-gh-text'"
+                class="px-2 py-0.5 rounded transition">3. Global Assign</button>
+              <button type="button" @click="setStepActionMode('HANDOFF')"
+                :class="procStepForm.action_type === 'HANDOFF' ? 'bg-amber-500/20 text-gh-amber font-extrabold' : 'text-gh-muted hover:text-gh-text'"
+                class="px-2 py-0.5 rounded transition">4. Cross-Process Handoff</button>
+            </div>
+          </div>
+
+          <!-- Quick Picker for Remote RPC Block (Field Device or Mesh Peer) -->
+          <div x-show="procStepForm.action_type === 'RPC'" class="flex items-center gap-2">
+            <span class="text-[10px] font-mono text-gh-cyan shrink-0" x-text="`Target (${stepSelectedStationDevice()}):`"></span>
+            <select @change="if($event.target.value) procStepForm.rpc_command = $event.target.value.startsWith('peer:') ? $event.target.value : `dev.rpc_call(&quot;${stepSelectedStationDevice()}&quot;, &quot;${$event.target.value}&quot;, &quot;&quot;)`"
+              class="inp flex-1 py-1 px-2 text-[11px] font-mono text-gh-cyan">
+              <option value="">-- Insert Remote RPC Call on Station Device or Mesh Peer --</option>
+              <optgroup :label="`Assigned Station Device (${stepSelectedStationDevice()})`">
+                <template x-for="b in (state.blocks || [])" :key="'step_rpc_blk_' + b.name">
+                  <option :value="b.name" x-text="`dev.rpc_call(&quot;${stepSelectedStationDevice()}&quot;, &quot;${b.name}&quot;, &quot;&quot;)`"></option>
+                </template>
+              </optgroup>
+              <template x-for="pc in (peerCatalogs || [])" :key="'proc_rpc_peer_' + pc.name">
+                <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                  <template x-for="pb in (pc.blocks || [])" :key="'proc_rpcp_' + pc.name + '_' + pb.name">
+                    <option :value="`peer:${pc.name}:${pb.name}`" x-text="`peer:${pc.name}:${pb.name} (${pb.block_type || 'DLANG'})`"></option>
+                  </template>
+                </optgroup>
+              </template>
+            </select>
+          </div>
+
+          <!-- Quick Picker for Local or Peer Function Block Call -->
+          <div x-show="procStepForm.action_type === 'BLOCK'" class="flex items-center gap-2">
+            <span class="text-[10px] font-mono text-gh-purple shrink-0">Function Block:</span>
+            <select @change="if($event.target.value) procStepForm.rpc_command = $event.target.value.startsWith('peer:') ? $event.target.value : `block:${$event.target.value}`"
+              class="inp flex-1 py-1 px-2 text-[11px] font-mono text-gh-purple">
+              <option value="">-- Select Local or Peer Function Block --</option>
+              <optgroup label="Local Function Blocks">
+                <template x-for="b in (state.blocks || [])" :key="'step_blk_' + b.name">
+                  <option :value="b.name" x-text="`block:${b.name} (${b.family || 'GENERAL'})`"></option>
+                </template>
+              </optgroup>
+              <template x-for="pc in (peerCatalogs || [])" :key="'proc_blk_peer_' + pc.name">
+                <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                  <template x-for="pb in (pc.blocks || [])" :key="'proc_blkp_' + pc.name + '_' + pb.name">
+                    <option :value="`peer:${pc.name}:${pb.name}`" x-text="`peer:${pc.name}:${pb.name} (${pb.block_type || 'DLANG'})`"></option>
+                  </template>
+                </optgroup>
+              </template>
+            </select>
+          </div>
+
+          <!-- Quick Picker for Global Assignment -->
+          <div x-show="procStepForm.action_type === 'GLOBAL'" class="flex items-center gap-2">
+            <span class="text-[10px] font-mono text-gh-green shrink-0">Pick Global:</span>
+            <select @change="if($event.target.value) procStepForm.rpc_command = $event.target.value"
+              class="inp flex-1 py-1 px-2 text-[11px] font-mono text-gh-green">
+              <option value="">-- Select Local or Peer Global Variable Assignment --</option>
+              <optgroup label="Local PLC Globals (g.*)">
+                <template x-for="g in (state.globals || [])" :key="'step_gvl_' + g.family + '_' + g.name">
+                  <option :value="`g.${(g.family || 'general').toLowerCase()}.${g.name} = ${g.var_type === 'bool' ? 'true' : (g.var_type === 'int' ? `g.${(g.family || 'general').toLowerCase()}.${g.name} + 1` : '1')}`"
+                    x-text="`g.${(g.family || 'general').toLowerCase()}.${g.name} (${g.var_type})`"></option>
+                </template>
+              </optgroup>
+              <template x-for="pc in (peerCatalogs || [])" :key="'proc_gvl_peer_' + pc.name">
+                <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                  <template x-for="pg in (pc.globals || []).filter(x => (x.access_scope || 'RW') === 'RW')" :key="'proc_gvlp_' + pc.name + '_' + pg.name">
+                    <option :value="`peer:${pc.name}:${pg.name} = 1`" x-text="`peer:${pc.name}:${pg.name} (${pg.var_type || 'float'} • RW)`"></option>
+                  </template>
+                </optgroup>
+              </template>
+            </select>
+          </div>
+
+          <!-- Quick Picker for Cross-Process Handoff -->
+          <div x-show="procStepForm.action_type === 'HANDOFF'" class="flex items-center gap-2">
+            <span class="text-[10px] font-mono text-gh-amber shrink-0">Target Process Map:</span>
+            <select @change="if($event.target.value) procStepForm.rpc_command = $event.target.value"
+              class="inp flex-1 py-1 px-2 text-[11px] font-mono text-gh-amber">
+              <option value="">-- Select Downstream Process Map to Spawn --</option>
+              <template x-for="op in otherProcessMaps()" :key="'step_handoff_' + op.process_id">
+                <option :value="`proc.spawn(&quot;${op.process_id}&quot;, &quot;${op.token_prefix || 'UNIT_'}&quot;)`"
+                  x-text="`${op.title} (${op.process_id} • Prefix: ${op.token_prefix || 'UNIT_'})`"></option>
+              </template>
+            </select>
+          </div>
+
+          <div>
+            <input type="text" x-model="procStepForm.rpc_command"
+              placeholder="e.g., stage1_infeed_prep() or block:my_block or proc.spawn(&quot;thermal_zone_purge&quot;, &quot;BATCH_&quot;)"
+              class="inp w-full px-3 py-1.5 font-mono text-gh-cyan">
+            <div class="text-[10px] text-gh-muted mt-1">
+              Supports <code class="text-gh-cyan">dev.rpc_call</code>, <code class="text-gh-purple">block:my_block</code>, <code class="text-gh-green">g.&lt;family&gt;.&lt;var&gt; = &lt;val&gt;</code>, or <code class="text-gh-amber">proc.spawn(&quot;&lt;target_process_id&gt;&quot;, &quot;&lt;prefix&gt;&quot;)</code>.
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Advance Mode</label>
+          <select x-model="procStepForm.advance_mode" class="inp w-full px-3 py-1.5 font-mono font-bold text-gh-amber">
+            <option value="TIMER">TIMER (Hold for Duration ms)</option>
+            <option value="ACK">ACK (Advance when Action returns OK)</option>
+            <option value="GLOBAL_COND">GLOBAL_COND (Wait for Global == val)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Step Duration / Min Hold (ms)</label>
+          <input type="number" step="100" x-model.number="procStepForm.duration_ms" class="inp w-full px-3 py-1.5 font-mono text-gh-text">
+        </div>
+        <div class="col-span-2 space-y-1.5" x-show="procStepForm.advance_mode === 'GLOBAL_COND'">
+          <div class="flex items-center justify-between gap-2">
+            <label class="block text-[10px] font-mono uppercase text-gh-purple">Global Condition Expression (`g.*` or `peer:*`)</label>
+            <select @change="if($event.target.value) procStepForm.condition_expr = $event.target.value"
+              class="inp py-0.5 px-2 text-[10.5px] font-mono text-gh-purple max-w-[260px]">
+              <option value="">-- Quick Pick Condition Tag --</option>
+              <optgroup label="Local PLC Globals (g.*)">
+                <template x-for="g in (state.globals || [])" :key="'cond_gvl_' + g.family + '_' + g.name">
+                  <option :value="`g.${(g.family || 'general').toLowerCase()}.${g.name} == ${g.var_type === 'bool' ? 'true' : '1'}`"
+                    x-text="`g.${(g.family || 'general').toLowerCase()}.${g.name} == ${g.var_type === 'bool' ? 'true' : '1'}`"></option>
+                </template>
+              </optgroup>
+              <template x-for="pc in (peerCatalogs || [])" :key="'proc_cond_peer_' + pc.name">
+                <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                  <template x-for="pg in (pc.globals || [])" :key="'proc_condp_' + pc.name + '_' + pg.name">
+                    <option :value="`peer:${pc.name}:${pg.name} == ${pg.var_type === 'bool' ? 'true' : '1'}`"
+                      x-text="`peer:${pc.name}:${pg.name} == ${pg.var_type === 'bool' ? 'true' : '1'}`"></option>
+                  </template>
+                </optgroup>
+              </template>
+            </select>
+          </div>
+          <input type="text" x-model="procStepForm.condition_expr" placeholder="g.process.stage_gate_ready == true or peer:edge_node_01:temp_f >= 70" class="inp w-full px-3 py-1.5 font-mono text-gh-purple font-bold">
+        </div>
+        <div class="col-span-2">
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Watchdog Fault Timeout (ms)</label>
+          <input type="number" step="500" x-model.number="procStepForm.timeout_ms" class="inp w-full px-3 py-1.5 font-mono text-gh-text">
+        </div>
+      </div>
+
+      <!-- Modal Footer: Delete Card / Delete Entire Row on Left, Cancel / Save Action Card on Right -->
+      <div class="flex items-center justify-between pt-3 border-t border-gh-border">
+        <div class="flex items-center space-x-2">
+          <button x-show="procStepForm.isEdit" type="button"
+            @click="deleteStepCard(procStepForm.orig_step_num || procStepForm.step_num, procStepForm.orig_column_id || procStepForm.column_id); procStepModalOpen = false"
+            class="px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral text-xs font-extrabold transition">
+            Delete Action Card
+          </button>
+          <button x-show="procStepForm.isEdit" type="button"
+            @click="deleteStepRow(procStepForm.orig_step_num || procStepForm.step_num); procStepModalOpen = false"
+            class="px-3 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-gh-muted hover:text-gh-coral text-xs font-bold transition">
+            Delete Entire Row
+          </button>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" @click="procStepModalOpen = false" class="px-3.5 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-xs text-gh-muted">Cancel</button>
+          <button type="button" @click="saveProcStepModal()" class="px-4 py-1.5 rounded-xl bg-cyan-500/20 border border-gh-cyan text-gh-cyan text-xs font-extrabold">Save Action Card</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT STATION COLUMN -->
+  <div x-show="procStationModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div @click.away="procStationModalOpen = false" class="bg-[#090d14] border border-gh-steel rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <div class="text-sm font-extrabold text-gh-cyan uppercase" x-text="procStationForm.isEdit ? 'Edit Station Column' : 'Add Station Column'"></div>
+        <button type="button" @click="procStationModalOpen = false" class="text-gh-muted hover:text-white text-sm font-bold">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Station Column ID</label>
+          <input type="text" x-model="procStationForm.col_id" :disabled="procStationForm.isEdit" placeholder="e.g., col_stage6" class="inp w-full px-3 py-1.5 font-mono text-gh-cyan font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Station Name</label>
+          <input type="text" x-model="procStationForm.name" placeholder="e.g., Stage 6: Packaging" class="inp w-full px-3 py-1.5 text-gh-text font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Station Icon Type</label>
+          <select x-model="procStationForm.icon_type" class="inp w-full px-3 py-1.5 font-mono text-gh-amber font-bold">
+            <option value="robot">🤖 Robot / Handler (robot)</option>
+            <option value="conveyor">⇄ Conveyor / Transfer (conveyor)</option>
+            <option value="wrapper">⚙ Process Cell / Rotary (wrapper)</option>
+            <option value="sensor">📡 Sensor / Inspection Gate (sensor)</option>
+            <option value="plc">🎛 PLC / Actuator Stage (plc)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Linked Device (or IP)</label>
+          <select @change="onSelectStationFieldDevice($event.target.value)" class="inp w-full px-3 py-1.5 font-mono text-gh-cyan mb-1.5">
+            <option value="">-- Choose from Devices / Adopted MechLink Nodes --</option>
+            <template x-for="d in processStationDevices()" :key="'st_modal_dev_' + d.name">
+              <option :value="d.name" x-text="`${d.name} (${d.ip_address || '127.0.0.1'}${d.protocol === 'MECHLINK' ? ' • MechLink' : ''})`"></option>
+            </template>
+          </select>
+          <input type="text" x-model="procStationForm.ip_address" placeholder="127.0.0.1" class="inp w-full px-3 py-1.5 font-mono text-gh-text">
+        </div>
+      </div>
+
+      <!-- Modal Footer: Delete Station Column on Left, Cancel / Save Station on Right -->
+      <div class="flex items-center justify-between pt-3 border-t border-gh-border">
+        <div>
+          <button x-show="procStationForm.isEdit" type="button"
+            @click="deleteStationColumn(procStationForm.col_id); procStationModalOpen = false"
+            class="px-3.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral text-xs font-extrabold transition">
+            Delete Station Column
+          </button>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" @click="procStationModalOpen = false" class="px-3.5 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-xs text-gh-muted">Cancel</button>
+          <button type="button" @click="saveProcStationModal()" class="px-4 py-1.5 rounded-xl bg-cyan-500/20 border border-gh-cyan text-gh-cyan text-xs font-extrabold">Save Station</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE / EDIT PROCESS PIPELINE -->
+  <div x-show="procNewModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div @click.away="procNewModalOpen = false" class="bg-[#090d14] border border-gh-steel rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <div class="text-sm font-extrabold text-gh-cyan uppercase" x-text="procNewForm.isEdit ? 'Edit Process Pipeline' : 'Create Process Pipeline'"></div>
+        <button type="button" @click="procNewModalOpen = false" class="text-gh-muted hover:text-white text-sm font-bold">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Process ID</label>
+          <input type="text" x-model="procNewForm.process_id" :disabled="procNewForm.isEdit" placeholder="e.g., multi_stage_orchestrator" class="inp w-full px-3 py-1.5 font-mono text-gh-cyan font-bold">
+        </div>
+        <div>
+          <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Process Title</label>
+          <input type="text" x-model="procNewForm.title" placeholder="e.g., Multi-Stage Process Orchestrator" class="inp w-full px-3 py-1.5 text-gh-text font-bold">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">GVL Family Namespace</label>
+            <input type="text" x-model="procNewForm.family" placeholder="e.g., PROCESS" class="inp w-full px-3 py-1.5 font-mono uppercase text-gh-amber font-bold">
+          </div>
+          <div>
+            <label class="block text-[10px] font-mono uppercase text-gh-muted mb-1">Token Prefix</label>
+            <input type="text" x-model="procNewForm.token_prefix" placeholder="UNIT_ or BATCH_" class="inp w-full px-3 py-1.5 font-mono uppercase text-gh-cyan font-bold">
+          </div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between pt-3 border-t border-gh-border">
+        <div>
+          <button x-show="procNewForm.isEdit" type="button"
+            @click="procNewModalOpen = false; deleteActiveProcess()"
+            class="px-3.5 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral text-xs font-extrabold transition">
+            Delete Process
+          </button>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" @click="procNewModalOpen = false" class="px-3.5 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-xs text-gh-muted">Cancel</button>
+          <button type="button" @click="saveOrCreateProcess()" class="px-4 py-1.5 rounded-xl bg-emerald-500/20 border border-gh-green text-gh-green text-xs font-extrabold"
+            x-text="procNewForm.isEdit ? 'Save Changes' : 'Create Pipeline'"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</section>

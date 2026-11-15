@@ -1,0 +1,284 @@
+[x-cloak] { display: none !important; }
+
+:root {
+  color-scheme: dark;
+  --gh-canvas: #06090e;
+  --gh-panel: #0b1017;
+  --gh-elevated: #111823;
+  --gh-inset: #04070b;
+  --gh-border: #1b2432;
+  --gh-steel: #263244;
+  --gh-muted: #7d8998;
+  --gh-text: #e6edf3;
+  --gh-accent: #58a6ff;
+  --gh-cyan: #79c0ff;
+  --gh-green: #3fb950;
+  --gh-amber: #d29922;
+  --gh-purple: #d2a8ff;
+  --gh-coral: #ff7b72;
+}
+
+/* Institutional Carbon-Obsidian Dark Terminal Aesthetic */
+body {
+  color-scheme: dark;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  background-color: var(--gh-canvas) !important;
+  color: var(--gh-text) !important;
+  letter-spacing: -0.01em;
+}
+
+select, input, textarea {
+  color-scheme: dark !important;
+}
+
+select {
+  background-color: #0d131a;
+  color: #e2e8f0;
+}
+
+select option, select optgroup {
+  background-color: #0d131a !important;
+  color: #e2e8f0 !important;
+}
+
+/* Monospace for code editors, terminal, logs & code tokens */
+.CodeMirror, pre, code, .mono-code, .inp {
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace !important;
+}
+
+/* Hairline Structural Borders */
+.border-gh-border { border-color: var(--gh-border) !important; }
+.border-gh-steel  { border-color: var(--gh-steel) !important; }
+
+/* Sub-Tab Translucent Capsule Discipline */
+.sub-tab-blue, .sub-tab-purple, .sub-tab-green, .sub-tab-amber {
+  transition: all 0.14s ease;
+}
+
+/* Top Command Ribbon Workspace Tabs */
+.browser-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2.25rem;
+  padding: 0 0.7rem;
+  font-size: 11px;
+  font-weight: 500;
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  color: #8b949e;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+  white-space: nowrap;
+}
+.browser-tab:hover {
+  color: #e6edf3;
+  background: rgba(255, 255, 255, 0.02);
+}
+.browser-tab.active {
+  color: #ffffff;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 2px solid var(--gh-cyan);
+}
+
+/* Crisp Recessed Instrument Inputs & Labels */
+.lbl {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: #7d8998;
+  margin-bottom: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.inp {
+  width: 100%;
+  background-color: #04070b;
+  border: 1px solid #1e293b;
+  border-radius: 4px !important;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #e6edf3;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+select.gvl-storage-retained {
+  color: #f59e0b !important;
+  border-color: rgba(245, 158, 11, 0.55) !important;
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+
+select.gvl-storage-volatile {
+  color: #38bdf8 !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  background-color: rgba(56, 189, 248, 0.10) !important;
+}
+.inp:focus {
+  outline: none;
+  border-color: rgba(121, 192, 255, 0.65) !important;
+  box-shadow: 0 0 0 1px rgba(121, 192, 255, 0.15) !important;
+}
+.inp:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.inp::placeholder {
+  color: #485466 !important;
+  font-style: normal !important;
+}
+
+/* Sticky Institutional Grid Headers & Row Hover */
+table thead.sticky-hdr,
+table thead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: #0d131c !important;
+}
+table thead th {
+  font-size: 9.5px !important;
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase !important;
+  color: #7d8998 !important;
+}
+
+.rounded-xl, .rounded-2xl {
+  border-radius: 6px !important;
+}
+
+/* Split Pane Hairline Resizers */
+.resizer-v { width: 3px; background: var(--gh-border); cursor: col-resize; flex-shrink: 0; transition: background 0.12s ease; }
+.resizer-v:hover { background: var(--gh-cyan); }
+.resizer-h { height: 3px; background: var(--gh-border); cursor: row-resize; flex-shrink: 0; transition: background 0.12s ease; }
+.resizer-h:hover { background: var(--gh-cyan); }
+
+/* =========================================================================
+   OBSIDIAN SYNTAX HIGHLIGHTING (CodeMirror + Studio Tokens)
+   ========================================================================= */
+.CodeMirror {
+  height: 100% !important;
+  font-size: 13px;
+  line-height: 1.58;
+  background: var(--gh-canvas) !important;
+  color: #e6edf3 !important;
+}
+.cm-s-github-dark .CodeMirror-gutters {
+  background: #05080c !important;
+  border-right: 1px solid var(--gh-border) !important;
+}
+.cm-s-github-dark .CodeMirror-linenumber { color: #566375 !important; }
+.cm-s-github-dark .CodeMirror-cursor { border-left: 2px solid #58a6ff !important; }
+.cm-s-github-dark .CodeMirror-selected { background: rgba(56, 139, 253, 0.25) !important; }
+.cm-s-github-dark .CodeMirror-activeline-background { background: rgba(121, 192, 255, 0.05) !important; }
+.cm-s-github-dark .CodeMirror-matchingbracket {
+  color: #3fb950 !important;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* Core Language Tokens */
+.cm-s-github-dark span.cm-keyword      { color: #ff7b72 !important; font-weight: 600; }
+.cm-s-github-dark span.cm-operator     { color: #ff7b72 !important; }
+.cm-s-github-dark span.cm-builtin      { color: #d2a8ff !important; }
+.cm-s-github-dark span.cm-def          { color: #d2a8ff !important; font-weight: 600; }
+.cm-s-github-dark span.cm-property     { color: #79c0ff !important; }
+.cm-s-github-dark span.cm-variable     { color: #e6edf3 !important; }
+.cm-s-github-dark span.cm-variable-2   { color: #ffa657 !important; }
+.cm-s-github-dark span.cm-variable-3,
+.cm-s-github-dark span.cm-type,
+.cm-s-github-dark span.cm-mech-type    { color: #ff7b72 !important; font-weight: 600; }
+.cm-s-github-dark span.cm-number       { color: #79c0ff !important; }
+.cm-s-github-dark span.cm-atom         { color: #79c0ff !important; font-weight: 600; }
+.cm-s-github-dark span.cm-string       { color: #a5d6ff !important; }
+.cm-s-github-dark span.cm-string-2     { color: #79c0ff !important; }
+.cm-s-github-dark span.cm-meta         { color: #d2a8ff !important; }
+.cm-s-github-dark span.cm-Qualifier    { color: #79c0ff !important; }
+.cm-s-github-dark span.cm-comment      { color: #6e7a8a !important; font-style: italic; }
+.cm-s-github-dark span.cm-error        { color: #f85149 !important; text-decoration: underline wavy #f85149; }
+
+/* Mech Studio Custom Syntax Overlay Tokens */
+.cm-s-github-dark span.cm-mech-ns      { color: #ffa657 !important; font-weight: 600; }
+.cm-s-github-dark span.cm-mech-fn      { color: #d2a8ff !important; }
+.cm-s-github-dark span.cm-mech-mod     { color: #79c0ff !important; }
+.cm-s-github-dark span.cm-mech-interp  { color: #ffa657 !important; font-weight: 600; }
+
+/* CodeMirror Inline X-Ray Ghost Values */
+.cm-xray-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none !important;
+  user-select: none !important;
+  overflow: visible;
+  z-index: 4;
+}
+.cm-xray-ghost {
+  position: absolute;
+  display: inline-block;
+  margin-left: 0;
+  padding: 0px 7px;
+  border-radius: 4px;
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #79c0ff;
+  background: rgba(56, 139, 253, 0.09);
+  border: 1px solid rgba(56, 139, 253, 0.25);
+  opacity: 0.85;
+  pointer-events: none !important;
+  user-select: none !important;
+  white-space: pre;
+}
+.cm-xray-ghost.cm-xray-stale {
+  color: #ffa657;
+  background: rgba(210, 153, 34, 0.12);
+  border-color: rgba(210, 153, 34, 0.35);
+}
+
+/* Scrollbars */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--gh-inset); }
+::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+/* Muted Industrial Slate Light Mode */
+html.light body, html.light .bg-gh-inset { background-color: #d0d7de !important; color: #1f2328 !important; }
+html.light .bg-gh-canvas { background-color: #f6f8fa !important; color: #1f2328 !important; }
+html.light .bg-gh-panel { background-color: #eaeef2 !important; color: #1f2328 !important; }
+html.light .inp { background-color: #ffffff !important; border-color: #d0d7de !important; color: #1f2328 !important; }
+
+html.dark, html.dark body, html.dark input, html.dark select {
+  color-scheme: dark;
+}
+html.light, html.light body, html.light input, html.light select {
+  color-scheme: light;
+}
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.85;
+}
+input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
+/* =========================================================================
+   CAD / SCADA HMI BUILDER & RULER STYLES
+   ========================================================================= */
+#hmi-ruler-top, #hmi-ruler-left {
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+#hmi-viewport-wrap {
+  background-color: #04070b !important;
+}
+
+.cursor-nwse-resize { cursor: nwse-resize !important; }
+.cursor-ns-resize   { cursor: ns-resize !important; }
+.cursor-nesw-resize { cursor: nesw-resize !important; }
+.cursor-ew-resize   { cursor: ew-resize !important; }

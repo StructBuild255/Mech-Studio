@@ -1,0 +1,1200 @@
+<!-- 1. LYLAT-STYLE FUNCTION BLOCK DIRECTORY & STANDALONE POP-OUT CODE STUDIO -->
+<div x-show="activeTab==='studio'" x-cloak
+  @keydown.escape.window="paramModalOpen=false; studioLogsDrawerOpen=false; studioManageFamiliesModal=false"
+  class="flex-1 flex overflow-hidden relative font-mono text-xs">
+
+  <!-- MODAL 1: STRUCTURED TYPED PARAMETER BUILDER MODAL -->
+  <div id="studio-param-builder-modal" x-show="paramModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="paramModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-6xl max-h-[90vh] p-6 space-y-4 shadow-2xl flex flex-col overflow-hidden">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0">
+        <div class="flex items-center space-x-2.5 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-purple shadow-[0_0_8px_#d2a8ff] shrink-0"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider shrink-0">Typed Parameter Builder</span>
+          <code id="modal-live-def-signature" class="text-xs font-bold text-gh-cyan bg-[#04070b] border border-gh-border px-2.5 py-1 rounded-lg truncate"
+            x-text="`void ${paramModalBlockName || blkForm.name || 'block'}(${rowsToTypedSpecString(paramRows)})`"></code>
+        </div>
+        <div class="flex items-center space-x-2 shrink-0">
+          <button id="modal-add-param-btn" x-show="canEdit()" @click="addBlockParamRow()"
+            class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+            + Add Parameter
+          </button>
+          <button @click="paramModalOpen=false" class="px-3 py-1.5 rounded-lg bg-gh-canvas border border-gh-border hover:border-gh-steel text-xs font-bold">Close [ESC]</button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 p-3 rounded-xl bg-[#06090e] border border-gh-steel shrink-0 text-[11px]">
+        <div class="text-gh-muted">
+          Typed parameters are automatically cast (<code class="text-gh-purple">float, int, str, bool, dict, list, any</code>) and injected as local variables + <code class="text-gh-cyan">params</code> dict inside <code class="text-gh-cyan" x-text="paramModalBlockName || blkForm.name || 'this block'"></code>.
+        </div>
+        <div class="flex items-center space-x-2 shrink-0">
+          <span class="text-gh-muted">Helper Call Preview:</span>
+          <code class="px-2 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-purple font-bold"
+            x-text="formatModalCallPreview()"></code>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto border border-gh-steel rounded-xl bg-gh-panel/40">
+        <table id="param-builder-table" class="w-full table-fixed text-left border-collapse">
+          <thead class="bg-[#0d131c] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border sticky top-0 z-10">
+            <tr>
+              <th class="py-2.5 px-2.5 w-16 text-center">Order</th>
+              <th class="py-2.5 px-3 w-44">Parameter Name</th>
+              <th class="py-2.5 px-2 w-28">Data Type</th>
+              <th class="py-2.5 px-2.5 w-40">Default Value</th>
+              <th class="py-2.5 px-2.5 w-40">Test Value (▶ Run)</th>
+              <th class="py-2.5 px-3">Description</th>
+              <th class="py-2.5 px-2.5 w-16 text-right">Del</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/50">
+            <template x-if="!paramRows.length">
+              <tr>
+                <td colspan="7" class="py-10 text-center text-gh-muted text-xs">
+                  No typed parameters defined for <code class="text-gh-cyan" x-text="`${paramModalBlockName || blkForm.name || 'block'}()`"></code>.
+                  Click <strong class="text-gh-green">+ Add Parameter</strong> to add typed arguments with defaults and test values.
+                </td>
+              </tr>
+            </template>
+            <template x-for="(pr, idx) in paramRows" :key="idx">
+              <tr class="hover:bg-white/[0.02] param-builder-row">
+                <!-- Reorder ↑ / ↓ -->
+                <td class="py-2 px-2 text-center">
+                  <div class="inline-flex items-center space-x-1">
+                    <button x-show="canEdit()" @click="moveBlockParamRow(idx, -1)" :disabled="idx===0"
+                      :class="idx===0 ? 'opacity-30 cursor-not-allowed' : 'hover:border-gh-cyan hover:text-gh-cyan'"
+                      class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-muted text-[10px] font-bold" title="Move Up">↑</button>
+                    <button x-show="canEdit()" @click="moveBlockParamRow(idx, 1)" :disabled="idx===paramRows.length-1"
+                      :class="idx===paramRows.length-1 ? 'opacity-30 cursor-not-allowed' : 'hover:border-gh-cyan hover:text-gh-cyan'"
+                      class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-muted text-[10px] font-bold" title="Move Down">↓</button>
+                  </div>
+                </td>
+                <!-- Parameter Name -->
+                <td class="py-2 px-3">
+                  <input x-model="pr.name" @input="sanitizeParamRowName(pr); syncRowsToModalSpec()" :disabled="!canEdit()"
+                    placeholder="e.g. target_temp"
+                    class="inp py-1 px-2 text-gh-cyan font-bold param-name-input">
+                </td>
+                <!-- Data Type Dropdown -->
+                <td class="py-2 px-2">
+                  <select x-model="pr.var_type" @change="onParamRowTypeChange(pr); syncRowsToModalSpec()" :disabled="!canEdit()"
+                    class="inp py-1 px-2 text-gh-purple font-bold param-type-select">
+                    <option value="float">float</option>
+                    <option value="int">int</option>
+                    <option value="str">str</option>
+                    <option value="bool">bool</option>
+                    <option value="dict">dict</option>
+                    <option value="list">list</option>
+                    <option value="any">any</option>
+                  </select>
+                </td>
+                <!-- Default Value -->
+                <td class="py-2 px-2.5">
+                  <template x-if="pr.var_type==='bool'">
+                    <button @click="pr.default_val = (String(pr.default_val).toLowerCase()==='true' ? 'False' : 'True'); syncRowsToModalSpec()"
+                      :class="String(pr.default_val).toLowerCase()==='true' ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                      class="w-full py-1 px-2 rounded border font-bold text-[11px] param-default-input"
+                      x-text="String(pr.default_val).toLowerCase()==='true' ? 'True' : 'False'"></button>
+                  </template>
+                  <template x-if="pr.var_type!=='bool'">
+                    <input x-model="pr.default_val" @input="syncRowsToModalSpec()" :disabled="!canEdit()"
+                      placeholder="e.g. 70.0 or 'AUTO'"
+                      class="inp py-1 px-2 font-bold text-gh-text param-default-input">
+                  </template>
+                </td>
+                <!-- Test Value (used for ▶ Run & Test) -->
+                <td class="py-2 px-2.5">
+                  <template x-if="pr.var_type==='bool'">
+                    <button @click="pr.test_val = (String(pr.test_val).toLowerCase()==='true' ? 'False' : 'True'); syncRowsToModalSpec()"
+                      :class="String(pr.test_val).toLowerCase()==='true' ? 'bg-blue-500/15 border-blue-500/40 text-gh-cyan' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                      class="w-full py-1 px-2 rounded border font-bold text-[11px] param-test-input"
+                      x-text="String(pr.test_val).toLowerCase()==='true' ? 'True' : 'False'"></button>
+                  </template>
+                  <template x-if="pr.var_type!=='bool'">
+                    <input x-model="pr.test_val" @input="syncRowsToModalSpec()" :disabled="!canEdit()"
+                      :placeholder="pr.default_val !== '' ? `Default (${pr.default_val})` : 'Test override...'"
+                      class="inp py-1 px-2 font-bold text-gh-amber param-test-input">
+                  </template>
+                </td>
+                <!-- Description -->
+                <td class="py-2 px-3">
+                  <input x-model="pr.description" :disabled="!canEdit()"
+                    placeholder="Short parameter note..."
+                    class="inp py-1 px-2 text-gh-muted focus:text-gh-text param-desc-input">
+                </td>
+                <!-- Delete -->
+                <td class="py-2 px-2.5 text-right">
+                  <button x-show="canEdit()" @click="removeBlockParamRow(idx)"
+                    class="px-2 py-1 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral font-bold text-[11px]">✕</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+        <div x-show="canEdit()" class="p-2.5 bg-gh-inset/60 border-t border-gh-border">
+          <button @click="addBlockParamRow()"
+            class="w-full py-1.5 rounded-lg border border-dashed border-gh-steel hover:border-gh-purple text-gh-purple hover:bg-purple-500/10 font-bold text-xs transition">
+            + Add Parameter
+          </button>
+        </div>
+      </div>
+
+      <div class="flex justify-between items-center pt-3 border-t border-gh-border shrink-0">
+        <div class="text-[11px] text-gh-muted truncate max-w-2xl">
+          Signature Preview: <code class="text-gh-purple font-bold" x-text="`void ${paramModalBlockName || blkForm.name || 'block'}(${rowsToTypedSpecString(paramRows)})`"></code>
+        </div>
+        <div class="flex space-x-2">
+          <button @click="paramModalOpen=false" class="px-4 py-1.5 rounded-lg bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text text-xs font-bold">Cancel</button>
+          <button id="modal-save-params-btn" x-show="canEdit()" @click="saveBlockParamsModal()"
+            class="px-5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow">
+            Save Parameters
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER DRAWER: BLOCK EXECUTION CONSOLE & RETURN PAYLOAD (▤ LOGS) -->
+  <div x-show="studioLogsDrawerOpen" x-cloak class="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end font-mono text-xs">
+    <div @click.outside="studioLogsDrawerOpen=false" class="w-full max-w-2xl bg-[#080c12] border-l-2 border-gh-steel h-full flex flex-col shadow-2xl">
+      <div class="px-5 py-3.5 bg-[#04070b] border-b border-gh-border flex items-center justify-between">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full" :class="logsTargetBlock().last_status==='FAULT' ? 'bg-gh-coral shadow-[0_0_8px_#ff7b72]' : 'bg-gh-green shadow-[0_0_8px_#3fb950]'"></span>
+          <div>
+            <div class="text-sm font-extrabold text-white" x-text="`▤ Execution Console // ${formatDefSignature(logsTargetBlock())}`"></div>
+            <div class="text-[10.5px] text-gh-muted" x-text="`Status: ${logsTargetBlock().last_status || 'IDLE'} • Latency: ${logsTargetBlock().last_duration_ms || 0} ms • Runs: #${logsTargetBlock().run_count || 0} • Last: ${logsTargetBlock().last_run || 'NEVER'}`"></div>
+          </div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button x-show="canOperate()" @click="executeBlockFromDir(logsTargetBlock())" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">▶ Execute Now</button>
+          <button @click="studioLogsDrawerOpen=false; openPopoutBlockStudio(logsTargetBlock().name)" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow">✎ Edit Code ↗</button>
+          <button @click="studioLogsDrawerOpen=false" class="px-3 py-1.5 rounded-lg bg-gh-panel border border-gh-border text-gh-muted hover:text-white font-bold">Close [ESC]</button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <div class="space-y-1.5">
+          <div class="text-[10.5px] font-bold text-gh-cyan uppercase tracking-wider">STDOUT &amp; Return Payload</div>
+          <pre class="p-4 rounded-xl bg-[#04070b] border border-gh-steel text-xs font-mono whitespace-pre-wrap select-text min-h-[160px]"
+            :class="logsTargetBlock().last_status==='FAULT' ? 'text-gh-coral' : 'text-gh-green'"
+            x-text="logsTargetBlock().last_output || `[${logsTargetBlock().name || 'block'}] No stdout recorded yet. Click '▶ Execute Now' to run.`"></pre>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10.5px] font-bold text-gh-purple uppercase tracking-wider">Recent Event Stream</div>
+          <div class="p-3 rounded-xl bg-[#04070b] border border-gh-border space-y-1.5 max-h-80 overflow-y-auto select-text">
+            <template x-for="l in logsForBlock(logsTargetBlock().name)" :key="l.id">
+              <div class="text-[11px] py-1 border-b border-gh-border/40 last:border-b-0">
+                <span class="text-gh-muted" x-text="`[${l.timestamp}]`"></span>
+                <span class="text-gh-purple font-bold ml-1" x-text="`[${l.source}]`"></span>
+                <span class="ml-1" :class="l.level==='FAULT' ? 'text-gh-coral font-bold' : 'text-gh-green'" x-text="l.message"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT COLUMN: LYLAT-STYLE `FAMILIES` FILTER RAIL (~215px WIDE)         -->
+  <!-- ===================================================================== -->
+  <div id="studio-families-rail" x-show="activeTab === 'studio' && popoutMode !== 'block'" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+    <!-- View Mode Switcher: Directory View vs Inline Split Editor -->
+    <div class="p-2.5 border-b border-gh-border bg-[#05080d] space-y-2">
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#04070b] border border-gh-border">
+        <button @click="studioViewMode='directory'"
+          :class="studioViewMode==='directory' ? 'bg-blue-600 text-white font-bold shadow' : 'text-gh-muted hover:text-gh-text'"
+          class="py-1.5 px-2 rounded-lg text-[10.5px] flex items-center justify-center space-x-1 transition">
+          <span>▤</span><span>Directory</span>
+        </button>
+        <button @click="studioViewMode='split'; setTimeout(()=>blockCM && blockCM.refresh(), 30)"
+          :class="studioViewMode==='split' ? 'bg-blue-600 text-white font-bold shadow' : 'text-gh-muted hover:text-gh-text'"
+          class="py-1.5 px-2 rounded-lg text-[10.5px] flex items-center justify-center space-x-1 transition">
+          <span>◫</span><span>Split IDE</span>
+        </button>
+      </div>
+      <input x-model="studioSearch" type="text" placeholder="Filter blocks or docstrings..." class="inp py-1.5 px-2.5 text-[11px]">
+    </div>
+
+    <!-- Families Rail Header -->
+    <div class="px-3 py-2 border-b border-gh-border flex items-center justify-between bg-[#070a10]">
+      <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">FAMILIES</span>
+      <button x-show="canEdit()" @click="promptNewFamily()" class="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber hover:bg-amber-500/20 text-[10px] font-bold transition">+ New Family</button>
+    </div>
+
+    <!-- Families List -->
+    <div class="flex-1 overflow-y-auto p-2 space-y-1">
+      <button @click="selectStudioFamilyRail('ALL')"
+        :class="selectedStudioFamily==='ALL' ? 'bg-blue-500/15 border-gh-cyan text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+        class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+        <div class="flex items-center space-x-2 min-w-0">
+          <span class="w-2 h-2 rounded-full shrink-0"
+            :class="(state.blocks||[]).some(b=>b.last_status==='FAULT') ? 'bg-gh-coral shadow-[0_0_6px_#ff7b72]' : 'bg-gh-green shadow-[0_0_6px_#3fb950]'"></span>
+          <span class="truncate text-xs">All Families</span>
+        </div>
+        <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold" x-text="(state.blocks || []).length"></span>
+      </button>
+
+      <template x-for="fm in studioFamilyStats()" :key="fm.name">
+        <div @click="selectStudioFamilyRail(fm.name)"
+          :class="selectedStudioFamily===fm.name ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-text/85 hover:bg-white/[0.03] hover:text-white'"
+          class="group w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between cursor-pointer transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0" :class="fm.dotClass"></span>
+            <span class="truncate text-[11.5px] uppercase tracking-wide" x-text="fm.name"></span>
+          </div>
+          <div class="flex items-center space-x-1 shrink-0">
+            <span x-show="fm.scheduledCount > 0" class="text-[9.5px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-gh-green font-bold" :title="`${fm.scheduledCount} Scheduled in Master Tasks`" x-text="`${fm.scheduledCount}⟳`"></span>
+            <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold" x-text="fm.count"></span>
+            <button x-show="canEdit() && fm.name !== 'GENERAL'" @click.stop="deleteFamily(fm.name)"
+              title="Delete Family"
+              class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/25 text-gh-coral text-[9.5px] font-bold transition">
+              ✕
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <template x-if="studioViewMode === 'split'">
+        <div class="pt-3 mt-2 border-t border-gh-border space-y-1">
+          <div class="px-2 pb-1 text-[9.5px] font-bold uppercase tracking-wider text-gh-cyan">Blocks in View</div>
+          <template x-for="b in directoryBlocks()" :key="'rail_' + b.name">
+            <div @click="selectBlock(b)"
+              :class="selBlock===b.name ? 'bg-emerald-500/15 border-gh-green text-white font-bold' : 'bg-[#04070b]/60 border-gh-border/70 text-gh-muted hover:text-gh-text'"
+              class="px-2.5 py-1.5 rounded-lg border cursor-pointer flex items-center justify-between gap-1.5 transition">
+              <div class="flex items-center space-x-1.5 min-w-0">
+                <span x-show="b._isChild" class="text-gh-cyan font-bold">↳</span>
+                <span class="truncate text-[11px]" x-text="b.name"></span>
+                <span x-show="b.allow_remote_rpc" class="px-1 py-0.2 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green text-[8.5px] font-extrabold shrink-0" title="Remote RPC Execution Enabled">RPC</span>
+              </div>
+              <button @click.stop="openPopoutBlockStudio(b.name)" title="Pop Out Block Studio" class="text-[10px] text-gh-cyan hover:underline shrink-0">↗</button>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+
+    <!-- Rail Footer Actions -->
+    <div class="p-2.5 border-t border-gh-border bg-[#05080d] space-y-1.5">
+      <button x-show="canEdit()" @click="createNewBlockFromDirectory()"
+        class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition flex items-center justify-center space-x-1.5">
+        <span>+ New Function Block</span>
+      </button>
+      <button @click="studioManageFamiliesModal=true"
+        class="w-full py-1.5 px-3 rounded-xl bg-[#0b1017] border border-gh-border hover:border-gh-amber text-gh-amber font-bold text-[11px] transition">
+        ⚙ Manage Families (<span x-text="availableFamilies().length"></span>)
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN AREA MODE A: SPACIOUS LYLAT-STYLE FUNCTION BLOCK DIRECTORY TABLE -->
+  <!-- ===================================================================== -->
+  <div x-show="studioViewMode === 'directory' && popoutMode !== 'block'" class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+    <!-- Directory Top Header Strip -->
+    <div class="px-5 py-3 bg-gh-panel border-b border-gh-border flex items-center justify-between flex-wrap gap-3 shrink-0">
+      <div class="flex items-center space-x-3">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-sm font-extrabold text-white tracking-wider uppercase">FUNCTION BLOCK DIRECTORY</span>
+            <span class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-gh-amber text-[10.5px] font-bold uppercase" x-text="selectedStudioFamily === 'ALL' ? 'ALL FAMILIES' : `FAMILY // ${selectedStudioFamily}`"></span>
+            <span class="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/35 text-gh-cyan text-[10.5px] font-bold" x-text="`${directoryBlocks().length} Blocks`"></span>
+          </div>
+          <div class="text-[11px] text-gh-muted mt-0.5">
+            Click <strong class="text-gh-cyan">✎ Edit Code ↗</strong> on any block to launch its standalone Pop-Out Code Studio window, or manage cyclic task schedules inside <button @click="switchTab('tasks')" class="text-gh-amber hover:underline font-bold">Master Tasks →</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2">
+        <button x-show="canEdit()" @click="createNewBlockFromDirectory()"
+          class="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 text-gh-green font-bold text-xs transition">
+          + New Block
+        </button>
+        <button @click="openPopoutBlockStudio(selBlock || ((state.blocks && state.blocks[0]) ? state.blocks[0].name : 'thermostat_ctrl'))"
+          class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow transition flex items-center space-x-1.5">
+          <span>✎ Pop Out Active Studio ↗</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Spacious Directory Table (No Schedule Button; Displays Function Signature & Parameters) -->
+    <div class="flex-1 overflow-y-auto p-5">
+      <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel/50 shadow-xl">
+        <table id="studio-directory-table" class="w-full text-left border-collapse">
+          <thead class="bg-[#0b1018] text-gh-muted text-[10px] tracking-widest uppercase border-b border-gh-border sticky top-0 z-10">
+            <tr>
+              <th class="py-3 px-4">BLOCK ID, TITLE &amp; SUMMARY</th>
+              <th class="py-3 px-3 w-44">FAMILY &amp; RUNTIME</th>
+              <th class="py-3 px-3 w-72">FUNCTION SIGNATURE &amp; PARAMETERS</th>
+              <th class="py-3 px-3 w-52">LAST EXECUTION &amp; LATENCY</th>
+              <th class="py-3 px-4 w-80 text-right">ACTIONS</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/60">
+            <template x-if="!directoryBlocks().length">
+              <tr>
+                <td colspan="5" class="py-12 text-center text-gh-muted text-xs">
+                  No Function Blocks match the current family or search filter.
+                </td>
+              </tr>
+            </template>
+
+            <template x-for="b in directoryBlocks()" :key="b.name">
+              <tr @click="selBlock = b.name"
+                :class="selBlock === b.name ? 'bg-blue-500/[0.06]' : 'hover:bg-white/[0.02]'"
+                class="transition group">
+                <!-- 1. BLOCK ID, TITLE & SUMMARY -->
+                <td class="py-3.5 px-4">
+                  <div class="flex items-start space-x-2.5" :class="b._isChild ? 'pl-5' : ''">
+                    <span x-show="b._isChild" class="text-gh-cyan font-bold mt-0.5">↳</span>
+                    <span class="mt-0.5 shrink-0" x-html="blockTypeIcon(b.block_type)"></span>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center space-x-2 flex-wrap">
+                        <span @click.stop="openPopoutBlockStudio(b.name)"
+                          class="font-extrabold text-sm text-gh-cyan hover:text-white hover:underline cursor-pointer tracking-wide"
+                          x-text="b.name"></span>
+                        <span class="text-[9.5px] px-1.5 py-0.2 rounded bg-[#04070b] border border-gh-border text-gh-muted font-bold" x-text="`Rev ${b.current_rev || 1}`"></span>
+                        <span x-show="b.allow_remote_rpc"
+                          class="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-extrabold uppercase"
+                          title="Remote RPC Execution Allowed (peer.call / dev.rpc_call)">RPC</span>
+                      </div>
+                      <div class="text-[11px] text-gh-muted mt-1 line-clamp-1" x-text="extractBlockSummary(b)"></div>
+                    </div>
+                  </div>
+                </td>
+
+                <!-- 2. FAMILY & RUNTIME -->
+                <td class="py-3.5 px-3">
+                  <div class="flex flex-col items-start space-y-1">
+                    <span class="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber font-bold text-[10px] uppercase" x-text="b.family || 'GENERAL'"></span>
+                    <span class="px-2 py-0.5 rounded border text-[10px] font-bold" :class="formatBlockRuntimeBadge(b).cls" x-text="formatBlockRuntimeBadge(b).label"></span>
+                  </div>
+                </td>
+
+                <!-- 3. FUNCTION SIGNATURE & PARAMETERS + READ-ONLY MASTER TASK CALLER BADGE -->
+                <td class="py-3.5 px-3">
+                  <div class="flex flex-col items-start space-y-1.5">
+                    <div class="flex items-center space-x-1.5 max-w-full">
+                      <code @click.stop="openBlockParamsModal(b)"
+                        :id="`dir-sig-${b.name}`"
+                        title="Click to open Typed Parameter Builder"
+                        class="px-2.5 py-1 rounded-lg bg-[#04070b] border border-gh-steel hover:border-gh-purple text-gh-purple font-bold text-[11px] cursor-pointer transition truncate max-w-[240px]"
+                        x-text="formatDefSignature(b)"></code>
+                      <button x-show="canEdit()" @click.stop="openBlockParamsModal(b)"
+                        title="Open Typed Parameter Builder"
+                        class="px-1.5 py-1 rounded bg-[#0b1017] border border-gh-border hover:border-gh-purple text-gh-purple text-[10px] font-bold shrink-0">
+                        ⚙
+                      </button>
+                    </div>
+
+                    <template x-if="formatBlockTaskBinding(b).assigned">
+                      <span class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green font-semibold text-[10px] flex items-center space-x-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-gh-green"></span>
+                        <span x-text="`Called by ${formatBlockTaskBinding(b).fullLabel} (#${b.task_order || 10})`"></span>
+                      </span>
+                    </template>
+                    <template x-if="!formatBlockTaskBinding(b).assigned">
+                      <span class="text-[10px] text-gh-muted pl-1">Callable / On-Demand Function</span>
+                    </template>
+                  </div>
+                </td>
+
+                <!-- 4. LAST EXECUTION & LATENCY -->
+                <td class="py-3.5 px-3">
+                  <div class="flex flex-col items-start space-y-1">
+                    <div class="flex items-center space-x-1.5">
+                      <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold uppercase"
+                        :class="(b.faulted || b.last_status === 'FAULT') ? 'bg-red-500/20 border-red-500/50 text-gh-coral animate-pulse shadow-[0_0_8px_rgba(255,123,114,0.35)]' : (b.last_status === 'OK' ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted')"
+                        x-text="(b.faulted || b.last_status === 'FAULT') ? 'FAULT' : (b.last_status || 'IDLE')"></span>
+                      <span class="text-xs font-bold text-gh-text" x-text="`${b.last_duration_ms || 0} ms`"></span>
+                      <button x-show="(b.faulted || b.last_status === 'FAULT') && canOperate()" @click.stop="clearBlockFault(b.name)"
+                        class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-gh-amber font-bold text-[9.5px] transition"
+                        title="Clear Fault &amp; Re-Arm Function Block">
+                        Clear Fault
+                      </button>
+                    </div>
+                    <div x-show="b.last_error" class="text-[9.5px] text-gh-coral font-bold truncate max-w-[200px]" :title="b.last_error" x-text="b.last_error"></div>
+                    <div class="text-[10px] text-gh-muted" x-text="`Runs: #${b.run_count || 0} • ${b.last_run || 'NEVER'}`"></div>
+                  </div>
+                </td>
+
+                <!-- 5. ACTIONS: ▶ Execute | ▤ Logs | ✎ Edit Code ↗ | Delete -->
+                <td class="py-3.5 px-4 text-right">
+                  <div class="inline-flex items-center justify-end space-x-1.5">
+                    <button x-show="canOperate()" @click.stop="executeBlockFromDir(b)"
+                      class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 text-gh-green font-bold text-[11px] transition"
+                      title="Execute Function Block Immediately">
+                      ▶ Execute
+                    </button>
+                    <button @click.stop="openBlockLogsDrawer(b)"
+                      class="px-2.5 py-1.5 rounded-lg bg-[#04070b] border border-gh-steel hover:border-gh-purple text-gh-purple font-bold text-[11px] transition"
+                      title="Inspect Block Execution Console &amp; Return Payload">
+                      ▤ Logs
+                    </button>
+                    <button @click.stop="openPopoutBlockStudio(b.name)"
+                      class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] shadow transition"
+                      title="Launch Standalone Pop-Out Code Studio Window">
+                      ✎ Edit Code ↗
+                    </button>
+                    <button x-show="canEdit()" @click.stop="deleteBlock(b.name)"
+                      class="px-2.5 py-1.5 rounded-lg bg-red-500/10 border border-red-500/35 hover:bg-red-500/20 text-gh-coral font-bold text-[11px] transition"
+                      title="Delete Function Block">
+                      Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN AREA MODE B: BLADE SPIDER POP-OUT CODE STUDIO & INLINE SPLIT IDE -->
+  <!-- ===================================================================== -->
+  <div x-show="popoutMode === 'block' || studioViewMode === 'split'" class="flex-1 flex flex-col overflow-hidden bg-[#06090e]">
+    <!-- TOP STUDIO BAR (LANGUAGE, FAMILY, BLOCK ID, TEST ARGS, RUN & TEST, SAVE & COMMIT) -->
+    <div class="bg-[#04070b] border-b border-gh-border px-3.5 py-2 flex items-center justify-between flex-wrap gap-2 shrink-0">
+      <div class="flex items-center space-x-2 flex-wrap">
+        <template x-if="popoutMode !== 'block'">
+          <button @click="studioViewMode='directory'"
+            class="px-2.5 py-1 rounded-lg bg-[#0b1017] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold text-[11px] transition">
+            ← Directory
+          </button>
+        </template>
+        <template x-if="popoutMode === 'block'">
+          <div class="flex items-center space-x-2 pr-2 border-r border-gh-border">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 36 36" fill="none">
+              <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="#06090e" stroke="#58a6ff" stroke-width="2.4"/>
+              <path d="M10.5,24.5 L10.5,12.5 L18,19.5 L25.5,12.5 L25.5,24.5" stroke="#e6edf3" stroke-width="2.6" stroke-linecap="square"/>
+              <circle cx="18" cy="11" r="2.5" fill="#3fb950"/>
+            </svg>
+            <span class="text-[11px] font-extrabold text-gh-cyan tracking-wider uppercase">CODE STUDIO</span>
+          </div>
+        </template>
+
+        <!-- Language / Rev Selector -->
+        <div class="flex items-center space-x-1.5 bg-[#0b1017] border border-gh-steel rounded-lg px-2 py-1">
+          <select x-model="blkForm.block_type" @change="onBlockTypeChange()" :disabled="!canEdit()"
+            class="bg-transparent border-0 text-[11px] font-mono text-gh-green font-bold focus:outline-none cursor-pointer">
+            <optgroup label="Compiled Native Runtimes">
+              <option value="DLANG">D-LANG NATIVE (.d)</option>
+              <option value="DLANG_HEADER">D-LANG HEADER (.di/.d)</option>
+              <option value="CPP">C++ NATIVE (.cpp)</option>
+              <option value="CPP_HEADER">C++ HEADER (.hpp)</option>
+              <option value="SHELL">SHELL (.sh)</option>
+            </optgroup>
+            <optgroup label="Web / HMI Assets (/_mech/block/*)">
+              <option value="JS">WEB ASSET JS (.js)</option>
+              <option value="CSS">WEB ASSET CSS (.css)</option>
+              <option value="HTML">WEB ASSET HTML (.html)</option>
+            </optgroup>
+          </select>
+          <span class="px-1.5 py-0.2 rounded bg-purple-500/15 border border-purple-500/30 text-gh-purple font-bold text-[10px]" x-text="`Rev ${blkForm.current_rev || 1}`"></span>
+        </div>
+
+        <!-- Family Selector -->
+        <div class="flex items-center space-x-1 bg-[#0b1017] border border-gh-steel rounded-lg px-2 py-1">
+          <span class="text-[9.5px] text-gh-muted font-bold uppercase">Family:</span>
+          <select x-model="blkForm.family" :value="(blkForm.family || 'GENERAL').toUpperCase()"
+            @change="blkForm.family = $event.target.value; studioGvlFamilyFilter = (blkForm.family || 'GENERAL').toUpperCase()"
+            :disabled="!canEdit()"
+            class="bg-transparent border-0 text-[11px] font-mono text-gh-amber font-bold uppercase focus:outline-none cursor-pointer">
+            <template x-for="f in availableFamilies()" :key="f"><option :value="f" :selected="(blkForm.family||'GENERAL').toUpperCase()===f" x-text="f"></option></template>
+          </select>
+        </div>
+
+        <!-- Block Switcher (in Pop-Out Window) -->
+        <template x-if="popoutMode === 'block' && (state.blocks || []).length > 1">
+          <select @change="const found = (state.blocks||[]).find(x=>x.name===$event.target.value); if(found) selectBlock(found)"
+            class="inp py-1 px-2 text-[11px] text-gh-cyan font-bold w-44" title="Switch Function Block in Studio Window">
+            <template x-for="b in (state.blocks || [])" :key="'sw_'+b.name">
+              <option :value="b.name" :selected="selBlock===b.name" x-text="`Block: ${b.name}`"></option>
+            </template>
+          </select>
+        </template>
+
+        <!-- Read-only Task Caller Badge -->
+        <span x-show="blkForm.task_name && blkForm.task_name !== 'NONE'"
+          class="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-gh-green font-bold text-[10.5px]"
+          x-text="`Task: ${blkForm.task_name} (#${blkForm.task_order || 10})`"></span>
+
+        <!-- Allow Remote RPC Toggle -->
+        <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border cursor-pointer select-none transition"
+          :class="blkForm.allow_remote_rpc ? 'bg-emerald-500/15 border-emerald-500/45 text-gh-green' : 'bg-[#0b1017] border-gh-steel text-gh-muted hover:text-gh-text'"
+          title="When unchecked (default), this Function Block is locked to Local Execution only and cannot be triggered over the network via /api/rpc/call or peer.call().">
+          <input type="checkbox" x-model="blkForm.allow_remote_rpc" @change="if(selBlock) saveBlock(false)" :disabled="!canEdit()" class="rounded border-gh-border bg-gh-canvas text-emerald-500 focus:ring-0 w-3.5 h-3.5">
+          <span class="text-[10.5px] font-extrabold uppercase tracking-wide">Allow Remote RPC</span>
+        </label>
+      </div>
+
+      <!-- RIGHT STUDIO ACTIONS: X-Ray Toggle + Test Args Input + ▶ Run & Test (Ctrl+Enter) + Save & Commit (Ctrl+S) -->
+      <div class="flex items-center space-x-2 flex-wrap">
+        <!-- Toggleable ⚡ X-Ray Live Values Mode (Enabled by Default) -->
+        <button id="btn-xray-toggle" @click="toggleXrayValues()"
+          :class="xrayEnabled ? 'bg-cyan-500/15 border-gh-cyan text-gh-cyan shadow-[0_0_8px_rgba(88,166,255,0.2)]' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-2.5 py-1.5 rounded-xl border font-bold text-[11px] transition flex items-center space-x-1"
+          title="Toggle inline live GVL ghost values at the end of lines referencing g.*">
+          <span x-text="xrayEnabled ? '⚡ X-Ray Values: ON' : '⚡ X-Ray Values: OFF'"></span>
+        </button>
+
+        <!-- Compact Test Args Input Right Next to Run & Test -->
+        <div x-show="canOperate()" class="flex items-center bg-[#0b1017] border border-gh-steel focus-within:border-gh-cyan rounded-xl px-2.5 py-1 space-x-1.5"
+          title="Pass positional or keyword test arguments into def block_name(...) when clicking Run & Test">
+          <span class="text-[10px] font-bold text-gh-purple uppercase shrink-0">Test Args:</span>
+          <input id="studio-test-args-input" x-model="blockTestArgs" @keydown.enter.prevent="runBlock()"
+            type="text" placeholder="e.g. 72.0, 2"
+            class="bg-transparent border-0 text-xs font-mono font-bold text-gh-cyan w-32 focus:outline-none">
+        </div>
+
+        <button id="studio-run-test-btn" x-show="canOperate()" @click="runBlock()" :disabled="blockRunning"
+          :class="blockRunning ? 'opacity-70 cursor-wait' : 'hover:bg-emerald-500'"
+          class="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-lg transition flex items-center space-x-1.5">
+          <span x-text="blockRunning ? '⏳ Running...' : '▶ Run &amp; Test (Ctrl+Enter)'">▶ Run &amp; Test (Ctrl+Enter)</span>
+        </button>
+
+        <button id="studio-save-commit-btn" x-show="canEdit()" @click="saveBlock(true)" :disabled="blockSaving"
+          :class="blockSaving ? 'opacity-70 cursor-wait' : 'hover:bg-blue-500'"
+          class="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white font-bold text-xs shadow-lg transition flex items-center space-x-1.5">
+          <span x-text="blockSaving ? '⏳ Saving...' : 'Save &amp; Commit (Ctrl+S)'">Save &amp; Commit (Ctrl+S)</span>
+        </button>
+
+        <button id="studio-delete-block-btn" x-show="canEdit() && (selBlock || blkForm.name || popoutTarget)" @click="deleteBlock()"
+          class="px-3 py-1.5 rounded-xl bg-red-500/10 border border-red-500/35 hover:bg-red-500/20 text-gh-coral font-bold text-xs transition"
+          title="Delete Function Block">
+          Delete
+        </button>
+      </div>
+    </div>
+
+    <!-- STUDIO SUB-TABS BAR: Dynamic Source Label | Live GVL Watchlist | Execution History & Metadata -->
+    <div class="bg-[#080c12] border-b border-gh-border px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center space-x-1.5 flex-wrap">
+        <button id="btn-tab-source" @click="popoutSubTab='source'; setTimeout(()=>{ if(blockCM){ blockCM.refresh(); updateXRayBookmarks(true); } }, 20)"
+          :class="popoutSubTab==='source' ? 'bg-blue-500/15 border-gh-cyan text-gh-cyan font-bold' : 'bg-transparent border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded-lg border text-[11px] transition"
+          x-text="codeEditorTabLabel()"></button>
+        <button @click="popoutSubTab='watchlist'"
+          :class="popoutSubTab==='watchlist' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded-lg border text-[11px] flex items-center space-x-1.5 transition">
+          <span>Live GVL Watchlist</span>
+          <span class="px-1.5 py-0.2 rounded bg-emerald-500/15 text-gh-green text-[9.5px] font-bold" x-text="blockUsedGlobals().length"></span>
+        </button>
+        <button @click="popoutSubTab='history'"
+          :class="popoutSubTab==='history' ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'bg-transparent border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded-lg border text-[11px] transition">
+          Execution History &amp; Metadata
+        </button>
+      </div>
+
+      <div class="flex items-center space-x-2">
+        <span :class="(blkForm.faulted || blkForm.last_status==='FAULT') ? 'bg-red-500/20 border-red-500/50 text-gh-coral animate-pulse shadow-[0_0_8px_rgba(255,123,114,0.35)]' : 'bg-emerald-500/10 border-emerald-500/30 text-gh-green'"
+          class="px-2 py-0.5 rounded border text-[10px] font-bold"
+          x-text="`${(blkForm.faulted || blkForm.last_status==='FAULT') ? 'FAULT' : (blkForm.last_status || 'IDLE')} • ${blkForm.last_duration_ms || 0} ms (#${blkForm.run_count || 0})`"></span>
+
+        <button x-show="(blkForm.faulted || blkForm.last_status==='FAULT') && canOperate()" @click="clearBlockFault(blkForm.name || selBlock)"
+          class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/45 hover:bg-amber-500/25 text-gh-amber font-bold text-[10.5px] transition"
+          title="Clear Fault &amp; Re-Arm Function Block">
+          ↺ Clear Fault
+        </button>
+
+        <button x-show="popoutMode !== 'block'" @click="openPopoutBlockStudio(blkForm.name || selBlock)"
+          class="px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/35 hover:bg-blue-500/20 text-gh-cyan font-bold text-[10.5px] transition">
+          ↗ Pop Out Window
+        </button>
+
+        <button @click="studioRightRefOpen = !studioRightRefOpen; setTimeout(()=>blockCM && blockCM.refresh(), 25)"
+          :class="studioRightRefOpen ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-2.5 py-1 rounded-lg border text-[10.5px] transition">
+          <span x-text="studioRightRefOpen ? 'Reference Column [⇥]' : 'Reference Column [⇤]'"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SUB-TAB 1: LEFT/CENTER MAIN COLUMN + RIGHT REFERENCE COLUMN (~320px)-->
+    <!-- =================================================================== -->
+    <div x-show="popoutSubTab==='source'" class="flex-1 flex overflow-hidden">
+
+      <!-- LEFT / CENTER MAIN COLUMN: INTERACTIVE `def` SIGNATURE BAR + CODEMIRROR + BOTTOM STDOUT -->
+      <div id="studio-main-editor-col" class="flex-1 flex flex-col overflow-hidden min-w-0">
+
+        <!-- INTERACTIVE PARAMETER SIGNATURE BAR DIRECTLY ABOVE THE CODE EDITOR -->
+        <div id="studio-def-signature-bar" class="bg-[#090d14] border-b border-gh-border px-3.5 py-2 flex items-center justify-between flex-wrap gap-2 shrink-0">
+          <div class="flex items-center space-x-1.5 flex-1 min-w-[280px]">
+            <span class="text-gh-purple font-extrabold text-xs">void</span>
+            <input x-model="blkForm.name" :disabled="!canEdit()" placeholder="block_name"
+              class="bg-[#04070b] border border-gh-border focus:border-gh-cyan rounded px-2 py-0.5 text-xs font-mono font-extrabold text-gh-cyan w-36 focus:outline-none">
+            <button id="studio-def-sig-pill" @click="openBlockParamsModal()"
+              title="Click to open Typed Parameter Builder"
+              class="px-3 py-1 rounded-lg bg-[#04070b] border border-purple-500/40 hover:border-gh-purple text-xs font-mono font-bold text-gh-purple transition flex items-center space-x-1.5 max-w-xl truncate">
+              <span x-text="`(${blkForm.params_spec || 'click to configure parameters'})`"></span>
+            </button>
+          </div>
+
+          <div class="flex items-center space-x-1.5 flex-wrap">
+            <!-- Quick clickable parameter chips -->
+            <template x-for="(pr, pIdx) in parseSpecToRows(blkForm.params_spec, blkForm.params_json)" :key="'pchip_'+pIdx">
+              <button @mousedown.prevent="insertOrCopySnippet(pr.name, false)"
+                title="Click to insert parameter variable at cursor"
+                class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px] transition">
+                <span x-text="pr.name"></span>
+                <span class="text-gh-purple/80 ml-0.5" x-text="`: ${pr.var_type || 'any'}`"></span>
+                <span x-show="pr.default_val !== '' && pr.default_val !== undefined" class="text-gh-amber ml-0.5" x-text="`=${pr.default_val}`"></span>
+              </button>
+            </template>
+
+            <button id="studio-edit-params-btn" @click="openBlockParamsModal()"
+              class="px-2.5 py-1 rounded-lg bg-purple-500/15 border border-purple-500/40 hover:bg-purple-500/25 text-gh-purple font-bold text-[10.5px] transition"
+              title="Open Typed Parameter Builder Modal">
+              ⚙ Edit Parameters (<span x-text="parseSpecToRows(blkForm.params_spec, blkForm.params_json).length"></span>)
+            </button>
+          </div>
+        </div>
+
+        <!-- CodeMirror Container (#0d1117 GitHub Dark) -->
+        <div class="flex-1 overflow-hidden relative select-text bg-[#0d1117]">
+          <textarea id="code-editor"></textarea>
+        </div>
+
+        <!-- BOTTOM CONSOLE PANE (DIRECTLY UNDER THE CODE EDITOR, FULL WIDTH OF LEFT/CENTER COLUMN) -->
+        <div id="studio-stdout-pane" class="border-t border-gh-steel bg-[#06090e] flex flex-col shrink-0 transition-all" :class="studioBottomOpen ? 'h-48' : 'h-8'">
+          <div @click="studioBottomOpen = !studioBottomOpen; setTimeout(()=>blockCM && blockCM.refresh(), 25)"
+            class="h-8 px-3.5 bg-[#090d14] hover:bg-[#0d131c] border-b border-gh-border flex items-center justify-between gap-2 shrink-0 cursor-pointer select-none">
+            <div class="flex items-center space-x-3 min-w-0">
+              <span class="font-bold text-[10.5px] tracking-wider text-gh-cyan uppercase">&gt;_ BLOCK STDOUT / EXECUTION LOGS</span>
+              <span :class="(blkForm.last_status || 'IDLE')==='FAULT' ? 'bg-red-500/15 border-red-500/30 text-gh-coral' : 'bg-emerald-500/10 border-emerald-500/30 text-gh-green'"
+                class="text-[9.5px] px-2 py-0.2 rounded border font-bold"
+                x-text="`${blkForm.last_status || 'IDLE'} • ${(blkForm.last_duration_ms || 0)} ms`"></span>
+              <div @click.stop class="flex items-center space-x-1.5 text-[10px]">
+                <button @click="studioConsoleTab='output'; studioBottomOpen=true" :class="studioConsoleTab==='output' ? 'text-gh-cyan font-bold underline' : 'text-gh-muted hover:text-gh-text'">Block STDOUT</button>
+                <span class="text-gh-border">•</span>
+                <button @click="studioConsoleTab='logs'; studioBottomOpen=true" :class="studioConsoleTab==='logs' ? 'text-gh-purple font-bold underline' : 'text-gh-muted hover:text-gh-text'">Event Stream (<span x-text="logsForBlock(blkForm.name).length"></span>)</button>
+              </div>
+            </div>
+            <div @click.stop class="flex items-center space-x-2">
+              <button x-show="canOperate()" @click="studioConsoleTab==='output' ? (blkForm.last_output='') : apiPost('/api/logs/clear', {})" class="px-2 py-0.5 rounded bg-white/[0.03] border border-gh-border text-[9.5px] text-gh-muted hover:text-white">Clear</button>
+              <button x-show="canEdit()" @click="deleteBlock()" class="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-gh-coral text-[9.5px] font-bold">Delete Block</button>
+              <button @click="studioBottomOpen = !studioBottomOpen; setTimeout(()=>blockCM && blockCM.refresh(), 25)"
+                class="px-2 py-0.5 rounded bg-white/[0.04] border border-gh-border text-[9.5px] text-gh-cyan font-bold"
+                x-text="studioBottomOpen ? 'Collapse [▾]' : 'Expand [▴]'"></button>
+            </div>
+          </div>
+
+          <div x-show="studioBottomOpen" class="flex-1 p-3 overflow-y-auto whitespace-pre-wrap select-text font-mono text-xs bg-[#04070b]">
+            <template x-if="studioConsoleTab==='output'">
+              <div :class="blkForm.last_status==='FAULT' ? 'text-gh-coral' : 'text-gh-green'"
+                x-text="blkForm.last_output || `[${blkForm.name || 'Block'}] Ready. Press Ctrl+Enter or click '▶ Run & Test' to execute.`"></div>
+            </template>
+            <template x-if="studioConsoleTab==='logs'">
+              <div class="space-y-1 text-[11px]">
+                <template x-for="l in logsForBlock(blkForm.name)" :key="l.id">
+                  <div><span class="text-gh-muted" x-text="`[${l.timestamp}]`"></span> <span class="text-gh-purple font-bold" x-text="`[${l.source}]`"></span> <span :class="l.level==='FAULT' ? 'text-gh-coral' : 'text-gh-green'" x-text="l.message"></span></div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- RIGHT-HAND SIDEBAR COLUMN INSIDE POP-OUT & MAIN STUDIO (~340px)   -->
+      <!-- UNIFIED SINGLE-SCROLL REFERENCE COLUMN WITH ACCORDION SECTIONS    -->
+      <!-- 1. LIVE GVL VALUES | 2. EQUIPMENT HAL CALLS | 3. PID & CURVES     -->
+      <!-- 4. CALLABLE BLOCKS & FLEET RPC                                    -->
+      <!-- ================================================================= -->
+      <aside id="studio-right-ref-col" x-show="(popoutMode === 'block' || (activeTab === 'studio' && studioViewMode === 'split')) && studioRightRefOpen" class="w-80 bg-[#080c12] border-l border-gh-steel flex flex-col overflow-hidden shrink-0 select-none">
+
+        <!-- TOP QUICK FILTER / JUMP PILL BAR (All | Globals | HAL | PID | RPC) -->
+        <div id="studio-right-ref-filter-bar" class="px-2.5 py-1.5 bg-[#04070b] border-b border-gh-steel flex items-center justify-between gap-1 shrink-0">
+          <div class="grid grid-cols-5 gap-1 w-full text-[9.5px] font-mono">
+            <button type="button" @click="setRefSectionFilter('ALL')"
+              :class="refFilterSection === 'ALL' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-extrabold' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text'"
+              class="py-1 px-1 rounded-md border text-center transition">All</button>
+            <button type="button" @click="setRefSectionFilter('GLOBALS')"
+              :class="refFilterSection === 'GLOBALS' ? 'bg-emerald-500/20 border-gh-green text-gh-green font-extrabold' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text'"
+              class="py-1 px-1 rounded-md border text-center transition">Globals</button>
+            <button type="button" @click="setRefSectionFilter('HAL')"
+              :class="refFilterSection === 'HAL' ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-extrabold' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text'"
+              class="py-1 px-1 rounded-md border text-center transition">HAL</button>
+            <button type="button" @click="setRefSectionFilter('PID')"
+              :class="refFilterSection === 'PID' ? 'bg-cyan-500/20 border-gh-cyan text-gh-cyan font-extrabold' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text'"
+              class="py-1 px-1 rounded-md border text-center transition">PID</button>
+            <button type="button" @click="setRefSectionFilter('RPC')"
+              :class="refFilterSection === 'RPC' ? 'bg-purple-500/20 border-gh-purple text-gh-purple font-extrabold' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text'"
+              class="py-1 px-1 rounded-md border text-center transition">RPC</button>
+          </div>
+        </div>
+
+        <!-- SINGLE FULL-HEIGHT UNIFIED VERTICAL SCROLL CONTAINER -->
+        <div id="studio-right-ref-scroll" class="flex-1 overflow-y-auto divide-y divide-gh-steel bg-[#06090e]">
+
+          <!-- 1. LIVE GVL VALUES (ACCORDION SECTION) -->
+          <div id="studio-right-gvl-pane" x-show="isRefSectionVisible('gvl')" class="flex flex-col">
+            <div @click="toggleRefSection('gvl')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between gap-1.5 cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5 min-w-0">
+                <span class="text-gh-green font-bold text-xs w-3 inline-block" x-text="refAccordion.gvl ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10.5px] text-gh-green uppercase tracking-wider truncate">LIVE GVL VALUES</span>
+                <span class="px-1.5 py-0.2 rounded bg-emerald-500/15 text-gh-green text-[9px] font-bold" x-text="blockUsedGlobals().length"></span>
+              </div>
+              <div @click.stop class="inline-flex rounded-lg bg-[#0b1017] border border-gh-border p-0.5 text-[9px] shrink-0">
+                <button type="button" @click="watchlistShowAll = false; watchlistMode = 'FAMILY'; studioGvlFamilyFilter = (blkForm.family || 'GENERAL').toUpperCase(); refAccordion.gvl = true"
+                  :class="!watchlistShowAll && watchlistMode === 'FAMILY' ? 'bg-amber-500/20 text-gh-amber font-bold' : 'text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-0.5 rounded transition" title="Show globals matching the selected Family">
+                  Family
+                </button>
+                <button type="button" @click="watchlistShowAll = false; watchlistMode = 'USED'; refAccordion.gvl = true"
+                  :class="!watchlistShowAll && watchlistMode === 'USED' ? 'bg-emerald-500/20 text-gh-green font-bold' : 'text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-0.5 rounded transition" title="Show globals referenced in this block's code">
+                  In Block
+                </button>
+                <button type="button" @click="watchlistShowAll = true; watchlistMode = 'ALL'; refAccordion.gvl = true"
+                  :class="watchlistShowAll || watchlistMode === 'ALL' ? 'bg-blue-500/20 text-gh-cyan font-bold' : 'text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-0.5 rounded transition" title="Show all user global variables">
+                  All
+                </button>
+              </div>
+            </div>
+
+            <div x-show="refAccordion.gvl" class="p-2 space-y-1 bg-[#06090e]/80">
+              <!-- Compact Family Selector when in Family mode -->
+              <div x-show="!watchlistShowAll && watchlistMode === 'FAMILY'" class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[#0b1017] border border-gh-border/80 mb-1">
+                <span class="text-[9px] text-gh-muted font-bold uppercase tracking-wider shrink-0">GVL Family:</span>
+                <select :value="(studioGvlFamilyFilter || blkForm.family || 'GENERAL').toUpperCase()"
+                  @change="studioGvlFamilyFilter = $event.target.value"
+                  class="bg-transparent border-0 text-[10px] font-mono text-gh-amber font-bold uppercase focus:outline-none cursor-pointer flex-1 text-right">
+                  <option value="ALL" :selected="(studioGvlFamilyFilter || '').toUpperCase() === 'ALL'">ALL FAMILIES</option>
+                  <template x-for="f in availableFamilies()" :key="'sgvl_fam_'+f">
+                    <option :value="f" :selected="(studioGvlFamilyFilter || blkForm.family || 'GENERAL').toUpperCase() === f" x-text="f"></option>
+                  </template>
+                </select>
+              </div>
+
+              <template x-for="g in blockUsedGlobals()" :key="'ref_g_' + (g.family || 'GENERAL') + '_' + g.name">
+                <div class="px-2.5 py-1 rounded-lg bg-gh-panel border border-gh-border/90 hover:border-gh-steel flex items-center justify-between gap-2 transition">
+                  <div @mousedown.prevent="insertOrCopySnippet(formatGlobalSnippet(g), false)"
+                    class="cursor-pointer min-w-0 flex-1" :title="`Click to insert ${formatGlobalSnippet(g)} into code editor at cursor`">
+                    <span class="font-bold text-gh-cyan text-[11px] hover:underline" x-text="formatGlobalRefPath(g)"></span>
+                    <span class="text-[9px] text-gh-purple ml-1 uppercase" x-text="g.var_type"></span>
+                    <span x-show="g.forced" class="text-[8.5px] px-1 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-gh-amber font-extrabold ml-1 uppercase">FORCED</span>
+                  </div>
+                  <div class="flex items-center space-x-1 shrink-0">
+                    <template x-if="g.var_type==='bool'">
+                      <button @click="quickToggleBool(g)"
+                        :class="g.live_value ? 'bg-emerald-500/20 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                        class="px-2 py-0.5 rounded border text-[10px] font-bold"
+                        x-text="g.live_value ? 'TRUE' : 'FALSE'"></button>
+                    </template>
+                    <template x-if="g.var_type!=='bool'">
+                      <input :type="g.var_type==='time' ? 'time' : (g.var_type==='date' ? 'date' : 'text')" :value="displayGvlVal(g)"
+                        @change="if(g.var_type==='time' || g.var_type==='date') { g._edit_val=$event.target.value; saveGlobalRow(g); }"
+                        @keydown.enter="g._edit_val=$event.target.value; saveGlobalRow(g)"
+                        @blur="if($event.target.value !== displayGvlVal(g)) { g._edit_val=$event.target.value; saveGlobalRow(g); }"
+                        class="inp py-0.5 px-2 w-24 text-right font-bold text-gh-text text-[11px]">
+                    </template>
+                  </div>
+                </div>
+              </template>
+              <div x-show="blockUsedGlobals().length === 0" class="py-3 text-center text-[10px] text-gh-muted italic">
+                No globals in family <span class="text-gh-amber font-bold" x-text="studioGvlFamilyFilter || blkForm.family || 'GENERAL'"></span>. Click <button type="button" @click="watchlistShowAll = true; watchlistMode = 'ALL'" class="text-gh-cyan underline font-bold">All</button> to view all tags.
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. EQUIPMENT HAL CALLS (ACCORDION SECTION) -->
+          <div id="studio-right-hal-calls-pane" x-show="isRefSectionVisible('hal')" class="flex flex-col">
+            <div @click="toggleRefSection('hal')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5">
+                <span class="text-gh-amber font-bold text-xs w-3 inline-block" x-text="refAccordion.hal ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10.5px] text-gh-amber uppercase tracking-wider">EQUIPMENT HAL CALLS</span>
+              </div>
+              <span class="text-[9px] text-gh-cyan font-bold">1-Click Insert</span>
+            </div>
+
+            <div x-show="refAccordion.hal" class="p-2 space-y-2.5 bg-[#06090e]/90 font-mono">
+              <!-- Locked Global Host Hardware Indicator Badge + Settings Button -->
+              <div id="studio-equipment-selector" class="px-2.5 py-1.5 rounded-lg bg-[#0b1017] border border-gh-steel flex items-center justify-between gap-2 text-[10px] font-mono">
+                <div class="flex items-center space-x-1.5 min-w-0">
+                  <span class="w-2 h-2 rounded-full shrink-0"
+                    :class="isHalInitialized() ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-gh-coral shadow-[0_0_6px_#ff7b72]'"></span>
+                  <span class="text-gh-muted font-bold shrink-0">HAL:</span>
+                  <span class="font-extrabold truncate"
+                    :class="isHalInitialized() ? 'text-gh-amber' : 'text-gh-coral'"
+                    x-text="activeHalNavbarBadgeText()"></span>
+                </div>
+                <button type="button" @click="openApplianceSettingsModal()"
+                  class="px-2 py-0.5 rounded bg-[#04070b] border border-gh-border hover:border-gh-amber text-[9.5px] text-gh-cyan hover:text-gh-amber font-bold shrink-0 transition"
+                  title="Open Settings ⚙ Hardware Board Manager to select &amp; initialize a hardware profile">
+                  ⚙ Board Manager
+                </button>
+              </div>
+
+              <div id="studio-hal-call-groups-list" class="space-y-2.5">
+                <template x-for="grp in studioEquipmentCallGroups()" :key="'eq_grp_' + activeHalProfileId() + '_' + grp.id">
+                  <div class="space-y-1">
+                    <div class="flex items-center justify-between px-1">
+                      <span class="text-[9.5px] font-extrabold uppercase tracking-wider"
+                        :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                        x-text="grp.title"></span>
+                      <span class="text-[8.5px] text-gh-muted truncate max-w-[155px]" x-text="grp.subtitle"></span>
+                    </div>
+                    <div class="grid grid-cols-1 gap-1">
+                      <template x-for="call in grp.calls" :key="'eq_btn_' + activeHalProfileId() + '_' + call.label">
+                        <button type="button"
+                          @mousedown.prevent="insertEquipmentHalCall(call, false)"
+                          :title="`${call.desc} — Click to insert: ${call.code}`"
+                          class="hal-eq-call-btn w-full px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-cyan hover:bg-[#0d1420] text-left flex items-center justify-between gap-2 group transition">
+                          <code class="text-[10.5px] font-bold truncate"
+                            :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                            x-text="call.label"></code>
+                          <span class="px-1.5 py-0.2 rounded bg-[#04070b] border border-gh-border group-hover:border-gh-cyan/50 text-[8.5px] text-gh-muted group-hover:text-gh-cyan font-bold shrink-0">+ Insert</span>
+                        </button>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2B. PLC TIMERS & CONTROL (plc.*) + TIME & SCHEDULE (ACCORDION SECTION) -->
+          <div id="studio-right-timers-math-pane" x-show="isRefSectionVisible('timers')" class="flex flex-col">
+            <div @click="toggleRefSection('timers')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5">
+                <span class="text-gh-green font-bold text-xs w-3 inline-block" x-text="refAccordion.timers ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10.5px] text-gh-green uppercase tracking-wider">PLC TIMERS &amp; CONTROL (plc.*)</span>
+              </div>
+              <span class="text-[9px] text-gh-green font-bold">1-Click Insert</span>
+            </div>
+
+            <div x-show="refAccordion.timers" class="p-2.5 space-y-1.5 bg-[#06090e]/80 font-mono">
+              <div class="text-[9px] font-extrabold text-gh-cyan uppercase tracking-wider px-1">NON-BLOCKING PLC TIMERS, EDGES &amp; PID (plc.*)</div>
+              <template x-for="ps in plcSdkSnippets()" :key="ps.key">
+                <button type="button" @mousedown.prevent="insertOrCopySnippet(ps.code, false)"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-cyan cursor-pointer flex items-center justify-between gap-2 group transition text-left"
+                  :title="`${ps.desc} — Click to insert: ${ps.code}`">
+                  <code class="text-[10.5px] font-bold text-gh-cyan truncate" x-text="ps.label"></code>
+                  <span class="flex items-center space-x-1 shrink-0">
+                    <span class="px-1.5 py-0.2 rounded bg-cyan-500/10 border border-cyan-500/30 text-[8.5px] text-gh-cyan font-bold" x-text="ps.badge"></span>
+                    <span class="px-1.5 py-0.2 rounded bg-[#04070b] border border-gh-border group-hover:border-gh-cyan/50 text-[8.5px] text-gh-muted group-hover:text-gh-cyan font-bold">+ Insert</span>
+                  </span>
+                </button>
+              </template>
+
+              <div class="text-[9px] font-extrabold text-gh-green uppercase tracking-wider px-1 pt-1.5 border-t border-gh-border/60">RTC SCHEDULE &amp; MATH HELPERS</div>
+              <template x-for="tm in timersMathSnippets()" :key="tm.key">
+                <button type="button" @mousedown.prevent="insertOrCopySnippet(tm.code, false)"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-green cursor-pointer flex items-center justify-between gap-2 group transition text-left"
+                  :title="`Click to insert ${tm.code} at cursor`">
+                  <code class="text-[10.5px] font-bold text-gh-green truncate" x-text="tm.label"></code>
+                  <span class="flex items-center space-x-1 shrink-0">
+                    <span class="px-1.5 py-0.2 rounded bg-emerald-500/10 border border-emerald-500/30 text-[8.5px] text-gh-green font-bold" x-text="tm.badge"></span>
+                    <span class="px-1.5 py-0.2 rounded bg-[#04070b] border border-gh-border group-hover:border-gh-green/50 text-[8.5px] text-gh-muted group-hover:text-gh-green font-bold">+ Insert</span>
+                  </span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- 2C. DATAFRAMES & PIPELINES / LOOKUP TABLES & ML (ACCORDION SECTION) -->
+          <div id="studio-right-dataml-pane" x-show="isRefSectionVisible('dataml')" class="flex flex-col">
+            <div @click="toggleRefSection('dataml')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5 min-w-0">
+                <span class="text-gh-amber font-bold text-xs w-3 inline-block shrink-0" x-text="refAccordion.dataml ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10px] text-gh-amber uppercase tracking-wider truncate">DATAFRAMES &amp; PIPELINES / ML</span>
+              </div>
+              <span class="text-[8.5px] text-gh-amber font-mono shrink-0">df / db / lut</span>
+            </div>
+
+            <div x-show="refAccordion.dataml" class="p-2.5 space-y-1.5 bg-[#06090e]/80 font-mono">
+              <template x-for="dm in dataMlSnippets()" :key="dm.key">
+                <div @mousedown.prevent="insertOrCopySnippet(dm.code, false)"
+                  class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-amber cursor-pointer flex flex-col gap-0.5 transition"
+                  :title="`${dm.desc} — Click to insert: ${dm.code}`">
+                  <div class="flex items-center justify-between gap-2">
+                    <code class="text-[10.5px] font-bold text-gh-amber truncate" x-text="dm.label"></code>
+                    <span class="px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/30 text-[8.5px] text-gh-amber font-bold shrink-0" x-text="dm.badge"></span>
+                  </div>
+                  <span class="text-[9px] text-gh-muted font-sans truncate" x-text="dm.desc"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- 2D. PROCESS MAPPER (MULTI-STATION BUCKET-BRIGADE ORCHESTRATOR) -->
+          <div id="studio-right-proc-pane" x-show="isRefSectionVisible('proc')" class="flex flex-col">
+            <div @click="toggleRefSection('proc')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5 min-w-0">
+                <span class="text-gh-purple font-bold text-xs w-3 inline-block shrink-0" x-text="refAccordion.proc ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10.5px] text-gh-purple uppercase tracking-wider truncate">PROCESS MAPPER</span>
+              </div>
+              <span class="text-[9px] text-gh-purple font-mono shrink-0">proc.*</span>
+            </div>
+
+            <div x-show="refAccordion.proc" class="p-2.5 space-y-1.5 bg-[#06090e]/80 font-mono">
+              <template x-for="pm in processMapperSnippets()" :key="pm.key">
+                <div @mousedown.prevent="insertOrCopySnippet(pm.code, false)"
+                  class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-purple cursor-pointer flex flex-col gap-0.5 transition"
+                  :title="`${pm.desc} — Click to insert: ${pm.code}`">
+                  <div class="flex items-center justify-between gap-2">
+                    <code class="text-[10.5px] font-bold text-gh-purple truncate" x-text="pm.label"></code>
+                    <span class="px-1.5 py-0.2 rounded bg-purple-500/10 border border-purple-500/30 text-[8.5px] text-gh-purple font-bold shrink-0" x-text="pm.badge"></span>
+                  </div>
+                  <span class="text-[9px] text-gh-muted font-sans truncate" x-text="pm.desc"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- 3. PID & TARGET CURVES (ACCORDION SECTION) -->
+          <div id="studio-right-ctrl-bridges" x-show="isRefSectionVisible('pid')" class="flex flex-col">
+            <div @click="toggleRefSection('pid')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5">
+                <span class="text-gh-cyan font-bold text-xs w-3 inline-block" x-text="refAccordion.pid ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10.5px] text-gh-cyan uppercase tracking-wider">PID &amp; TARGET CURVES</span>
+              </div>
+              <span class="text-[9px] text-gh-muted font-mono">ctrl.*</span>
+            </div>
+
+            <div x-show="refAccordion.pid" class="p-2.5 space-y-1.5 bg-[#06090e]/80">
+              <template x-for="cb in ctrlBridgeSnippets()" :key="cb.key">
+                <div @mousedown.prevent="insertOrCopySnippet(cb.code, true)"
+                  class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-cyan cursor-pointer flex items-center justify-between gap-2 transition"
+                  title="Click to insert ctrl.* snippet at cursor and copy to clipboard">
+                  <code class="text-[10.5px] font-bold text-gh-cyan truncate" x-text="cb.label"></code>
+                  <span class="px-1.5 py-0.2 rounded bg-cyan-500/10 border border-cyan-500/30 text-[8.5px] text-gh-cyan font-bold shrink-0" x-text="cb.badge"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- 4. CALLABLE BLOCKS & FLEET RPC (ACCORDION SECTION) -->
+          <div id="studio-right-bridges-pane" x-show="isRefSectionVisible('rpc')" class="flex flex-col">
+            <div @click="toggleRefSection('rpc')"
+              class="px-3 py-2 bg-[#04070b] hover:bg-[#090e17] border-b border-gh-border/80 flex items-center justify-between cursor-pointer transition sticky top-0 z-10">
+              <div class="flex items-center space-x-1.5">
+                <span class="text-gh-purple font-bold text-xs w-3 inline-block" x-text="refAccordion.rpc ? '▾' : '▸'"></span>
+                <span class="font-extrabold text-[10.5px] text-gh-purple uppercase tracking-wider">CALLABLE BLOCKS &amp; FLEET RPC</span>
+              </div>
+              <span class="text-[9px] text-gh-muted font-mono">peer.* / dev.*</span>
+            </div>
+
+            <div x-show="refAccordion.rpc" class="p-2.5 space-y-2.5 bg-[#06090e]/80">
+              <!-- 1. Callable Function Blocks -->
+              <div class="space-y-1">
+                <div class="text-[9.5px] font-bold text-gh-purple uppercase tracking-wider px-1">Callable Function Blocks</div>
+                <template x-for="cb in (state.blocks || [])" :key="'call_ref_' + cb.name">
+                  <div @mousedown.prevent="insertOrCopySnippet(formatBlockCallSnippet(cb), true)"
+                    class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-purple cursor-pointer flex items-center justify-between gap-2 transition"
+                    title="Click to insert call(...) at cursor and copy to clipboard">
+                    <code class="text-[11px] font-bold text-gh-purple truncate" x-text="formatBlockCallSnippet(cb)"></code>
+                    <span class="inline-flex items-center shrink-0" x-html="blockTypeIcon(cb.block_type)"></span>
+                  </div>
+                </template>
+              </div>
+
+              <!-- 2. Node-to-Node Fleet RPC & Discord Webhook Bridges (peer.* / dev.rpc_* / net.discord) -->
+              <div id="studio-right-fleet-rpc-list" class="space-y-1 pt-1 border-t border-gh-border/60">
+                <div class="text-[9.5px] font-bold text-gh-green uppercase tracking-wider px-1">ETHERNET &amp; PEER RPC (peer.* / dev.* / net.*)</div>
+                <div class="px-2 py-1.5 rounded-lg bg-[#0b1017] border border-gh-border text-[9px] text-gh-muted leading-snug">
+                  <strong class="text-gh-cyan">Security Guard:</strong> Target peer must be <strong class="text-gh-green">Paired</strong> in <span class="text-white">Devices</span> (<code class="text-gh-cyan">X-Mech-Token</code>), target globals unlocked as <strong class="text-gh-cyan">RO/RW</strong> in GVL Inspector, and target blocks checked <strong class="text-gh-green">Allow Remote RPC</strong>.
+                </div>
+                <div @mousedown.prevent="insertOrCopySnippet('net.discord(g.discord_webhook, &quot;Alert message&quot;);', true)"
+                  class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-cyan cursor-pointer flex items-center justify-between gap-2 transition"
+                  title="Click to insert fire-and-forget asynchronous Discord webhook alert (2s cooldown): net.discord(g.discord_webhook, &quot;Alert message&quot;);">
+                  <code class="text-[10.5px] font-bold text-gh-cyan truncate">net.discord(g.discord_webhook, "Alert message")</code>
+                  <span class="px-1.5 py-0.2 rounded bg-blue-500/10 border border-blue-500/30 text-[8.5px] text-gh-cyan font-bold shrink-0">DISCORD</span>
+                </div>
+                <template x-for="rb in fleetRpcSnippets()" :key="rb.key">
+                  <div @mousedown.prevent="insertOrCopySnippet(rb.code, true)"
+                    class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-green cursor-pointer flex items-center justify-between gap-2 transition"
+                    :title="`Click to insert Fleet RPC / API bridge at cursor: ${rb.code}`">
+                    <code class="text-[10.5px] font-bold text-gh-green truncate" x-text="rb.label"></code>
+                    <span class="px-1.5 py-0.2 rounded bg-emerald-500/10 border border-emerald-500/30 text-[8.5px] text-gh-green font-bold shrink-0" x-text="rb.badge"></span>
+                  </div>
+                </template>
+              </div>
+
+              <!-- 2B. Power-Loss Resilience, Device Circuit Breaker & RAM Health Primitives -->
+              <div id="studio-right-resilience-list" class="space-y-1 pt-1 border-t border-gh-border/60">
+                <div class="text-[9.5px] font-bold text-gh-amber uppercase tracking-wider px-1">SYSTEM &amp; DEVICE RESILIENCE (hal.* / dev.* / webhook.*)</div>
+                <template x-for="rs in resilienceSdkSnippets()" :key="rs.key">
+                  <div @mousedown.prevent="insertOrCopySnippet(rs.code, true)"
+                    class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-amber cursor-pointer flex items-center justify-between gap-2 transition"
+                    :title="`${rs.desc} — Click to insert: ${rs.code}`">
+                    <code class="text-[10.5px] font-bold text-gh-amber truncate" x-text="rs.label"></code>
+                    <span class="px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/30 text-[8.5px] text-gh-amber font-bold shrink-0" x-text="rs.badge"></span>
+                  </div>
+                </template>
+              </div>
+
+              <!-- 3. MariaDB, SQLite Historian & Database Bridges -->
+              <div class="space-y-1 pt-1 border-t border-gh-border/60">
+                <div class="text-[9.5px] font-bold text-gh-cyan uppercase tracking-wider px-1">MariaDB &amp; Database Connectors (db.*)</div>
+                <template x-for="sb in sqliteBridgeSnippets()" :key="sb.key">
+                  <div @mousedown.prevent="insertOrCopySnippet(sb.code, true)"
+                    class="px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-cyan cursor-pointer flex items-center justify-between gap-2 transition"
+                    :title="`Click to insert Database SDK call at cursor: ${sb.code}`">
+                    <code class="text-[10.5px] font-bold text-gh-cyan truncate" x-text="sb.label"></code>
+                    <span class="px-1.5 py-0.2 rounded bg-blue-500/10 border border-blue-500/30 text-[8.5px] text-gh-cyan font-bold shrink-0" x-text="sb.badge"></span>
+                  </div>
+                </template>
+              </div>
+
+              <!-- 4. Custom Native .so FFI Bridges (if user added custom HAL drivers beyond Karbon_300 / Dell_Edge_Gateway_3001) -->
+              <template x-if="customHalFfiPrimitives().length > 0">
+                <div class="space-y-1 pt-1 border-t border-gh-border/60">
+                  <div class="text-[9.5px] font-bold text-gh-amber uppercase tracking-wider px-1">Custom .so FFI Drivers (hal.*)</div>
+                  <template x-for="h in customHalFfiPrimitives()" :key="'hal_ref_' + h.name">
+                    <div class="space-y-1">
+                      <div @mousedown.prevent="insertOrCopySnippet(halFfiSnippet(h), true)"
+                        class="hal-callable-bridge-card px-2.5 py-1.5 rounded-lg bg-gh-panel border border-gh-border hover:border-gh-amber cursor-pointer flex items-center justify-between gap-2 transition"
+                        title="Click to insert Native .so FFI call at cursor">
+                        <code class="text-[10.5px] font-bold text-gh-amber truncate" x-text="halFfiSnippet(h)"></code>
+                        <span class="px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/30 text-[8.5px] text-gh-amber font-bold shrink-0"
+                          x-text="h.latency_us > 0 ? `${h.latency_us}µs .so` : 'FFI'"></span>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </div>
+
+        </div>
+      </aside>
+    </div>
+
+    <!-- SUB-TAB 2: DEDICATED LIVE GVL WATCHLIST VIEW -->
+    <div x-show="popoutSubTab==='watchlist'" class="flex-1 overflow-y-auto p-5 space-y-4">
+      <div class="bg-gh-panel border border-gh-steel rounded-2xl p-4 flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <div class="text-sm font-extrabold text-gh-green uppercase">Live GVL Watchlist // Variables for <span class="text-gh-cyan" x-text="formatDefSignature(blkForm)"></span></div>
+          <div class="text-[11px] text-gh-muted">Filter globals by the current block's Family, <code class="text-gh-cyan">g.*</code> references in code, or view all user globals.</div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <div class="inline-flex rounded-xl bg-gh-inset border border-gh-border p-1 text-xs">
+            <button type="button" @click="watchlistShowAll = false; watchlistMode = 'FAMILY'; studioGvlFamilyFilter = (blkForm.family || 'GENERAL').toUpperCase()"
+              :class="!watchlistShowAll && watchlistMode === 'FAMILY' ? 'bg-amber-500/20 text-gh-amber font-bold' : 'text-gh-muted hover:text-gh-text'"
+              class="px-2.5 py-1 rounded-lg transition">
+              Family (<span x-text="studioGvlFamilyFilter || blkForm.family || 'GENERAL'"></span>)
+            </button>
+            <button type="button" @click="watchlistShowAll = false; watchlistMode = 'USED'"
+              :class="!watchlistShowAll && watchlistMode === 'USED' ? 'bg-emerald-500/20 text-gh-green font-bold' : 'text-gh-muted hover:text-gh-text'"
+              class="px-2.5 py-1 rounded-lg transition">
+              In Block
+            </button>
+            <button type="button" @click="watchlistShowAll = true; watchlistMode = 'ALL'"
+              :class="watchlistShowAll || watchlistMode === 'ALL' ? 'bg-blue-500/20 text-gh-cyan font-bold' : 'text-gh-muted hover:text-gh-text'"
+              class="px-2.5 py-1 rounded-lg transition">
+              All Globals
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel/50">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-[#0b1018] text-gh-muted text-[10px] uppercase border-b border-gh-border">
+            <tr>
+              <th class="py-2.5 px-4">Global Tag (g.*)</th>
+              <th class="py-2.5 px-3 w-36">Family</th>
+              <th class="py-2.5 px-3 w-28">Type</th>
+              <th class="py-2.5 px-3">Live Value (Editable)</th>
+              <th class="py-2.5 px-3 w-40">Initial Value</th>
+              <th class="py-2.5 px-4">Description</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/50">
+            <template x-for="g in blockUsedGlobals()" :key="'wl_' + g.name">
+              <tr class="hover:bg-white/[0.02]">
+                <td class="py-2.5 px-4 font-bold text-gh-cyan" x-text="formatGlobalRefPath(g)"></td>
+                <td class="py-2.5 px-3 font-mono text-[11px] text-gh-amber font-bold uppercase" x-text="(g.family || 'GENERAL').toUpperCase()"></td>
+                <td class="py-2.5 px-3 text-gh-purple font-bold" x-text="g.var_type"></td>
+                <td class="py-2.5 px-3">
+                  <template x-if="g.var_type==='bool'">
+                    <button @click="quickToggleBool(g)" :class="g.live_value ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'" class="px-3 py-1 rounded border font-bold text-xs" x-text="g.live_value ? 'TRUE (ON)' : 'FALSE (OFF)'"></button>
+                  </template>
+                  <template x-if="g.var_type!=='bool'">
+                    <input :type="g.var_type==='time' ? 'time' : (g.var_type==='date' ? 'date' : 'text')" :value="displayGvlVal(g)"
+                      @change="if(g.var_type==='time' || g.var_type==='date') { g._edit_val=$event.target.value; saveGlobalRow(g); }"
+                      @keydown.enter="g._edit_val=$event.target.value; saveGlobalRow(g)"
+                      @blur="if($event.target.value !== displayGvlVal(g)) { g._edit_val=$event.target.value; saveGlobalRow(g); }"
+                      class="inp py-1 px-2.5 font-bold text-gh-text max-w-xs">
+                  </template>
+                </td>
+                <td class="py-2.5 px-3 text-gh-amber font-bold" x-text="g.initial_value || '--'"></td>
+                <td class="py-2.5 px-4 text-gh-muted text-[11px]" x-text="g.description || ''"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SUB-TAB 3: EXECUTION HISTORY, REVISIONS & METADATA -->
+    <div x-show="popoutSubTab==='history'" class="flex-1 overflow-y-auto p-5 space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-gh-panel border border-gh-steel rounded-2xl p-5 space-y-3.5">
+          <div class="text-xs font-extrabold text-gh-cyan uppercase tracking-wider border-b border-gh-border pb-2">Block Metadata &amp; Webhook Endpoint</div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="lbl">Parent Block (Optional)</label>
+              <select x-model="blkForm.parent_block" :disabled="!canEdit()" class="inp text-gh-cyan font-bold">
+                <option value="">NONE (Root Block)</option>
+                <template x-for="pb in availableParentBlocks()" :key="pb.name"><option :value="pb.name" :selected="blkForm.parent_block===pb.name" x-text="`↳ ${pb.name}`"></option></template>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Task Order (#)</label>
+              <input x-model.number="blkForm.task_order" @change="updateSingleBlockOrder()" :disabled="!canEdit()" type="number" step="10" class="inp font-bold text-gh-amber">
+            </div>
+          </div>
+          <div>
+            <label class="lbl">Inbound Peer / REST RPC Endpoint (`POST` JSON `{"block":"..."}` with `X-Mech-Token`)</label>
+            <input :value="`/api/rpc/call  [block: ${blkForm.name}]`" readonly class="inp text-gh-cyan select-text">
+          </div>
+          <div class="p-3 rounded-xl bg-[#070b11] border border-gh-border flex items-center justify-between">
+            <div>
+              <div class="text-xs font-extrabold text-gh-green">Allow Remote RPC Execution (<code class="text-gh-cyan">peer.call</code> / <code class="text-gh-cyan">dev.rpc_call</code>)</div>
+              <div class="text-[10.5px] text-gh-muted">When disabled, cross-node network RPC calls to this block are rejected with HTTP 403.</div>
+            </div>
+            <input type="checkbox" x-model="blkForm.allow_remote_rpc" @change="if(selBlock) saveBlock(false)" :disabled="!canEdit()" class="w-4 h-4 rounded border-gh-border bg-gh-canvas text-emerald-500">
+          </div>
+          <div>
+            <label class="lbl">Engineering Description &amp; Summary</label>
+            <textarea x-model="blkForm.description" :disabled="!canEdit()" rows="3" placeholder="First line appears in the Function Block Directory table..." class="inp"></textarea>
+          </div>
+          <div>
+            <label class="lbl">Revision Commit Note</label>
+            <input x-model="blkForm.commit_msg" :disabled="!canEdit()" placeholder="Optional commit note for next Save & Commit..." class="inp">
+          </div>
+        </div>
+
+        <div class="bg-gh-panel border border-gh-steel rounded-2xl p-5 space-y-3.5 flex flex-col">
+          <div class="text-xs font-extrabold text-gh-purple uppercase tracking-wider border-b border-gh-border pb-2">Committed Revision History</div>
+          <div class="flex-1 overflow-y-auto space-y-2 max-h-72">
+            <template x-for="r in (state.revisions || []).filter(x => x.block_name===selBlock)" :key="r.id">
+              <div class="p-3 rounded-xl bg-gh-inset border border-gh-border flex items-center justify-between">
+                <div>
+                  <div class="font-bold text-gh-purple" x-text="`Rev ${r.rev_number} (@${r.author}) • ${r.created_at || ''}`"></div>
+                  <div class="text-[11px] text-gh-string mt-0.5" x-text="r.commit_msg || 'Committed revision'"></div>
+                </div>
+                <button x-show="canEdit()" @click="restoreRev(r); popoutSubTab='source'" class="px-3 py-1 rounded bg-blue-500/15 border border-gh-cyan text-gh-cyan font-bold text-[11px]">Restore</button>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,333 @@
+<!-- 4B. NATIVE GPS & GNSS OPERATIONS STANDALONE WORKSPACE -->
+<div x-show="activeTab==='gps'" x-cloak class="flex-1 flex flex-col overflow-hidden relative font-mono text-xs">
+
+  <!-- GEOFENCE BUILDER MODAL -->
+  <div x-show="geofenceModalOpen" x-cloak @keydown.escape.window="geofenceModalOpen=false"
+    class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6">
+    <div @click.outside="geofenceModalOpen=false"
+      class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+          <span class="font-bold text-sm uppercase tracking-wider text-gh-text" x-text="geofenceForm.id ? 'Edit Circular Geofence Trigger' : 'Create Circular Geofence Trigger'"></span>
+        </div>
+        <button @click="geofenceModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-3.5">
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-6">
+            <label class="lbl">Geofence Identifier</label>
+            <input id="gps-fence-name-inp" x-model="geofenceForm.name" placeholder="e.g. yard_alpha_gate" class="inp font-bold text-gh-cyan">
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Radius</label>
+            <input id="gps-fence-radius-inp" x-model.number="geofenceForm.radius" type="number" step="10" class="inp font-bold text-gh-amber">
+          </div>
+          <div class="col-span-2">
+            <label class="lbl">Unit</label>
+            <select x-model="geofenceForm.unit" class="inp font-bold text-gh-purple">
+              <option value="ft">ft</option>
+              <option value="m">m</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-6">
+            <label class="lbl">Center Latitude (WGS84)</label>
+            <input id="gps-fence-lat-inp" x-model.number="geofenceForm.center_lat" type="number" step="0.0001" class="inp font-bold text-gh-green mono-code">
+          </div>
+          <div class="col-span-6">
+            <label class="lbl">Center Longitude (WGS84)</label>
+            <input id="gps-fence-lon-inp" x-model.number="geofenceForm.center_lon" type="number" step="0.0001" class="inp font-bold text-gh-green mono-code">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-6">
+            <label class="lbl text-gh-green">On Enter Function Block</label>
+            <select id="gps-fence-enter-sel" x-model="geofenceForm.on_enter_block" class="inp font-bold text-gh-green">
+              <option value="NONE">-- NONE --</option>
+              <template x-for="b in state.blocks" :key="b.name">
+                <option :value="b.name" x-text="`call('${b.name}')`"></option>
+              </template>
+            </select>
+          </div>
+          <div class="col-span-6">
+            <label class="lbl text-gh-coral">On Exit Function Block</label>
+            <select id="gps-fence-exit-sel" x-model="geofenceForm.on_exit_block" class="inp font-bold text-gh-coral">
+              <option value="NONE">-- NONE --</option>
+              <template x-for="b in state.blocks" :key="b.name">
+                <option :value="b.name" x-text="`call('${b.name}')`"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-between items-center pt-3 border-t border-gh-border">
+        <button @click="geofenceForm.center_lat = gpsLive().lat; geofenceForm.center_lon = gpsLive().lon"
+          class="px-3 py-1.5 rounded bg-blue-500/10 border border-blue-500/30 text-gh-cyan font-bold text-xs">
+          Use Current Vehicle Lat/Lon
+        </button>
+        <div class="space-x-2">
+          <button @click="geofenceModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted font-bold text-xs">Cancel</button>
+          <button id="gps-fence-save-btn" @click="saveGeofence()" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">Save Geofence</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP HEADER BAR -->
+  <div class="bg-gh-panel border-b border-gh-border px-5 py-2.5 flex items-center justify-between shrink-0">
+    <div class="flex items-center space-x-3">
+      <span class="w-2.5 h-2.5 rounded-full"
+        :class="gpsLive().fix === 'NO FIX' ? 'bg-gh-coral' : (gpsLive().fix === 'SIM' ? 'bg-gh-amber shadow-[0_0_8px_#d29922]' : 'bg-gh-green shadow-[0_0_8px_#3fb950]')"></span>
+      <span class="font-bold text-sm text-gh-text uppercase tracking-wider">GPS &amp; GNSS Tactical Operations</span>
+      <span class="px-2 py-0.5 rounded border text-[10.5px] font-bold"
+        :class="gpsLive().fix === 'NO FIX' ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : (gpsLive().fix === 'SIM' ? 'bg-amber-500/15 border-amber-500/40 text-gh-amber' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green')"
+        x-text="`${gpsLive().fix} • ${gpsLive().sats} SATS`"></span>
+      <span x-show="gpsStatusMsg" class="text-[11px] font-bold text-gh-cyan truncate max-w-md" x-text="gpsStatusMsg"></span>
+    </div>
+
+    <!-- 3-Mode Provider Selector -->
+    <div class="flex items-center space-x-2">
+      <span class="text-[10px] text-gh-muted uppercase font-bold">GNSS Provider:</span>
+      <button id="gps-mode-sim-btn" @click="setGpsProviderMode('SIMULATED')"
+        :class="gpsForm.mode==='SIMULATED' ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+        class="px-3 py-1 rounded border text-[11px] transition">SIMULATED</button>
+      <button id="gps-mode-gpsd-btn" @click="setGpsProviderMode('GPSD')"
+        :class="gpsForm.mode==='GPSD' ? 'bg-emerald-500/20 border-gh-green text-gh-green font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+        class="px-3 py-1 rounded border text-[11px] transition">GPSD (2947)</button>
+      <button id="gps-mode-nmea-btn" @click="setGpsProviderMode('SERIAL_NMEA')"
+        :class="gpsForm.mode==='SERIAL_NMEA' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+        class="px-3 py-1 rounded border text-[11px] transition">SERIAL NMEA</button>
+    </div>
+  </div>
+
+  <!-- MAIN SCROLLABLE BODY -->
+  <div class="flex-1 overflow-y-auto p-5 space-y-5">
+
+    <!-- ROW 1: LIVE GNSS TELEMETRY CARDS + SVG COMPASS HEADING ROSE + PROVIDER CONFIG -->
+    <div class="grid grid-cols-12 gap-4">
+
+      <!-- Left 5 Cols: 4 Live Retained Global Telemetry Cards -->
+      <div class="col-span-5 grid grid-cols-2 gap-3">
+        <div class="p-4 rounded-xl bg-gh-panel border border-gh-border flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[10px] text-gh-muted uppercase">
+            <span>LATITUDE (WGS84)</span>
+            <code class="text-gh-cyan font-bold">g.gps_lat</code>
+          </div>
+          <div id="gps-live-lat" class="text-2xl font-bold text-gh-green font-mono tracking-tight my-1" x-text="Number(gpsLive().lat || 0).toFixed(6) + '°'"></div>
+          <div class="text-[10px] text-gh-muted">Updated: <span class="text-gh-text" x-text="gpsLive().updated_at || 'LIVE'"></span></div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-gh-panel border border-gh-border flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[10px] text-gh-muted uppercase">
+            <span>LONGITUDE (WGS84)</span>
+            <code class="text-gh-cyan font-bold">g.gps_lon</code>
+          </div>
+          <div id="gps-live-lon" class="text-2xl font-bold text-gh-green font-mono tracking-tight my-1" x-text="Number(gpsLive().lon || 0).toFixed(6) + '°'"></div>
+          <div class="text-[10px] text-gh-muted">Fix Mode: <span class="text-gh-amber font-bold" x-text="gpsLive().fix"></span></div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-gh-panel border border-gh-border flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[10px] text-gh-muted uppercase">
+            <span>GROUND SPEED</span>
+            <code class="text-gh-cyan font-bold">g.gps_speed_mph</code>
+          </div>
+          <div class="text-2xl font-bold text-gh-cyan font-mono tracking-tight my-1">
+            <span x-text="Number(gpsLive().speed_mph || 0).toFixed(1)"></span>
+            <span class="text-xs text-gh-muted font-normal">MPH</span>
+          </div>
+          <div class="text-[10px] text-gh-muted">Satellites: <span class="text-gh-green font-bold" x-text="`${gpsLive().sats} locked`"></span></div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-gh-panel border border-gh-border flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[10px] text-gh-muted uppercase">
+            <span>ALTITUDE (MSL)</span>
+            <code class="text-gh-cyan font-bold">g.gps_alt_ft</code>
+          </div>
+          <div class="text-2xl font-bold text-gh-purple font-mono tracking-tight my-1">
+            <span x-text="Number(gpsLive().alt_ft || 0).toFixed(1)"></span>
+            <span class="text-xs text-gh-muted font-normal">FT</span>
+          </div>
+          <div class="text-[10px] text-gh-muted">Retained in <code class="text-gh-purple">sys_globals</code></div>
+        </div>
+      </div>
+
+      <!-- Center 3 Cols: SVG Compass Heading Rose -->
+      <div class="col-span-3 p-4 rounded-xl bg-gh-panel border border-gh-border flex flex-col items-center justify-between">
+        <div class="w-full flex items-center justify-between text-[10px] text-gh-muted uppercase">
+          <span>COMPASS HEADING</span>
+          <code class="text-gh-cyan font-bold">g.gps_heading</code>
+        </div>
+
+        <div class="relative w-32 h-32 my-1 flex items-center justify-center">
+          <svg viewBox="0 0 120 120" class="w-full h-full">
+            <circle cx="60" cy="60" r="52" fill="#06090e" stroke="#263244" stroke-width="2"/>
+            <circle cx="60" cy="60" r="42" fill="none" stroke="#1b2432" stroke-width="1" stroke-dasharray="3 3"/>
+            <text x="60" y="18" text-anchor="middle" fill="#3fb950" font-size="10" font-weight="bold">N</text>
+            <text x="104" y="63" text-anchor="middle" fill="#7d8998" font-size="9" font-weight="bold">E</text>
+            <text x="60" y="108" text-anchor="middle" fill="#7d8998" font-size="9" font-weight="bold">S</text>
+            <text x="16" y="63" text-anchor="middle" fill="#7d8998" font-size="9" font-weight="bold">W</text>
+            <g :transform="`rotate(${Number(gpsLive().heading || 0)} 60 60)`">
+              <polygon points="60,22 66,60 60,54 54,60" fill="#58a6ff"/>
+              <polygon points="60,96 65,60 60,65 55,60" fill="#ff7b72" opacity="0.65"/>
+              <circle cx="60" cy="60" r="4" fill="#e6edf3"/>
+            </g>
+          </svg>
+        </div>
+
+        <div class="w-full flex items-center justify-between text-xs border-t border-gh-border pt-2">
+          <span class="font-bold text-gh-cyan" x-text="`${Number(gpsLive().heading || 0).toFixed(1)}°`"></span>
+          <span class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-green font-bold text-[10.5px]" x-text="gpsHeadingCardinal(gpsLive().heading)"></span>
+        </div>
+      </div>
+
+      <!-- Right 4 Cols: Provider Configuration & Waypoint Simulator Controls -->
+      <div class="col-span-4 p-4 rounded-xl bg-gh-panel border border-gh-border flex flex-col justify-between space-y-3">
+        <div class="flex items-center justify-between border-b border-gh-border pb-2">
+          <span class="text-xs font-bold text-gh-amber uppercase tracking-wider" x-text="`Provider Config // ${gpsForm.mode}`"></span>
+          <button @click="saveGpsConfig()" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] shadow">Save Config</button>
+        </div>
+
+        <!-- SIMULATED Controls -->
+        <template x-if="gpsForm.mode === 'SIMULATED'">
+          <div class="space-y-2.5">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="lbl">Simulated Latitude</label>
+                <input id="gps-sim-lat-inp" x-model.number="gpsForm.sim_lat" type="number" step="0.0005" class="inp py-1 px-2 font-bold text-gh-green mono-code">
+              </div>
+              <div>
+                <label class="lbl">Simulated Longitude</label>
+                <input id="gps-sim-lon-inp" x-model.number="gpsForm.sim_lon" type="number" step="0.0005" class="inp py-1 px-2 font-bold text-gh-green mono-code">
+              </div>
+            </div>
+            <div class="grid grid-cols-4 gap-1.5 pt-1">
+              <button id="gps-step-north-btn" @click="stepGpsSimulator({delta_lat: 0.0008, delta_lon: 0.0, heading: 0})"
+                class="py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px]">&#8593; Step N</button>
+              <button @click="stepGpsSimulator({delta_lat: -0.0008, delta_lon: 0.0, heading: 180})"
+                class="py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px]">&#8595; Step S</button>
+              <button @click="stepGpsSimulator({delta_lat: 0.0, delta_lon: 0.0008, heading: 90})"
+                class="py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px]">&#8594; Step E</button>
+              <button @click="stepGpsSimulator({delta_lat: 0.0, delta_lon: -0.0008, heading: 270})"
+                class="py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px]">&#8592; Step W</button>
+            </div>
+          </div>
+        </template>
+
+        <!-- GPSD Controls -->
+        <template x-if="gpsForm.mode === 'GPSD'">
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-8">
+              <label class="lbl">GPSD Daemon Host</label>
+              <input x-model="gpsForm.gpsd_host" placeholder="127.0.0.1" class="inp py-1.5 px-2.5 font-bold text-gh-cyan mono-code">
+            </div>
+            <div class="col-span-4">
+              <label class="lbl">Port</label>
+              <input x-model.number="gpsForm.gpsd_port" type="number" class="inp py-1.5 px-2 font-bold text-gh-amber">
+            </div>
+          </div>
+        </template>
+
+        <!-- SERIAL_NMEA Controls -->
+        <template x-if="gpsForm.mode === 'SERIAL_NMEA'">
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-8">
+              <label class="lbl">Serial NMEA Device ($GPGGA / $GPRMC)</label>
+              <input x-model="gpsForm.serial_port" placeholder="/dev/ttyUSB0 or /dev/ttyACM0" class="inp py-1.5 px-2.5 font-bold text-gh-cyan mono-code">
+            </div>
+            <div class="col-span-4">
+              <label class="lbl">Baud Rate</label>
+              <select x-model.number="gpsForm.serial_baud" class="inp py-1.5 px-2 font-bold text-gh-amber">
+                <option value="4800">4800</option>
+                <option value="9600">9600</option>
+                <option value="38400">38400</option>
+                <option value="115200">115200</option>
+              </select>
+            </div>
+          </div>
+        </template>
+
+        <div class="text-[10px] text-gh-muted border-t border-gh-border pt-2 flex items-center justify-between">
+          <span>System Globals Updated: <code class="text-gh-green">g.gps_lat, g.gps_lon, g.gps_fix...</code></span>
+          <span class="text-gh-purple font-bold">1 Hz Poll</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ROW 2: GEOFENCE TRIGGER TABLE -->
+    <div class="border border-gh-border rounded-xl overflow-hidden bg-gh-panel/50">
+      <div class="px-4 py-3 bg-[#0d131c] border-b border-gh-border flex items-center justify-between">
+        <div>
+          <span class="text-xs font-bold text-gh-green uppercase tracking-wider">Circular Geofence Triggers &amp; Automated Zone Callbacks</span>
+          <p class="text-[10.5px] text-gh-muted mt-0.5">Define circular WGS84 zones that automatically execute a Function Block when equipment enters or exits the perimeter.</p>
+        </div>
+        <button id="gps-add-geofence-btn" x-show="canEdit()" @click="openNewGeofenceModal()"
+          class="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+          + Add Geofence Zone
+        </button>
+      </div>
+
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-[#090d14] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border">
+          <tr>
+            <th class="py-2.5 px-4">Fence Name</th>
+            <th class="py-2.5 px-3">Center (Lat, Lon)</th>
+            <th class="py-2.5 px-3">Radius</th>
+            <th class="py-2.5 px-3">Live Distance / Zone State</th>
+            <th class="py-2.5 px-3">On Enter Function Block</th>
+            <th class="py-2.5 px-3">On Exit Function Block</th>
+            <th class="py-2.5 px-4 text-right">Simulator &amp; Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gh-border/50">
+          <template x-for="f in gpsGeofences()" :key="f.id">
+            <tr :class="f.inside ? 'bg-emerald-500/[0.06]' : 'hover:bg-white/[0.02]'">
+              <td class="py-2.5 px-4">
+                <div class="flex items-center space-x-2">
+                  <span class="w-2.5 h-2.5 rounded-full" :class="f.inside ? 'bg-gh-green shadow-[0_0_8px_#3fb950]' : 'bg-gh-muted'"></span>
+                  <span class="font-bold text-gh-cyan" x-text="f.name"></span>
+                </div>
+                <div class="text-[10px] text-gh-muted mt-0.5" x-text="`Triggers: ${f.trigger_count || 0} (${f.last_event || 'OUTSIDE'})`"></div>
+              </td>
+              <td class="py-2.5 px-3 font-mono text-gh-text" x-text="`${Number(f.center_lat).toFixed(5)}, ${Number(f.center_lon).toFixed(5)}`"></td>
+              <td class="py-2.5 px-3 font-bold text-gh-amber" x-text="`${f.radius} ${f.unit || 'ft'}`"></td>
+              <td class="py-2.5 px-3">
+                <span class="px-2 py-0.5 rounded border font-bold text-[10.5px]"
+                  :class="f.inside ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                  x-text="f.inside ? `INSIDE ZONE (${f.distance_ft || 0} ft)` : `OUTSIDE (${f.distance_ft || 0} ft)`"></span>
+              </td>
+              <td class="py-2.5 px-3">
+                <code class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-green font-bold" x-text="f.on_enter_block && f.on_enter_block !== 'NONE' ? `call('${f.on_enter_block}')` : 'NONE'"></code>
+              </td>
+              <td class="py-2.5 px-3">
+                <code class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-coral font-bold" x-text="f.on_exit_block && f.on_exit_block !== 'NONE' ? `call('${f.on_exit_block}')` : 'NONE'"></code>
+              </td>
+              <td class="py-2.5 px-4 text-right space-x-1.5">
+                <button :id="`gps-sim-enter-${f.name}`" @click="stepGpsSimulator({target_fence_id: f.id, fence_action: 'enter'})"
+                  title="Step Simulated Coordinates into this Geofence and trigger On Enter Block"
+                  class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] shadow-sm transition">
+                  &#9654; Step Into Fence
+                </button>
+                <button @click="stepGpsSimulator({target_fence_id: f.id, fence_action: 'exit'})"
+                  title="Step Simulated Coordinates outside this Geofence"
+                  class="px-2 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber font-bold text-[10px] transition">
+                  Step Exit
+                </button>
+                <button x-show="canEdit()" @click="editGeofenceModal(f)"
+                  class="px-2 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-text font-bold text-[10px]">Edit</button>
+                <button x-show="canEdit()" @click="deleteGeofence(f)"
+                  class="px-2 py-1 rounded bg-red-500/10 border border-red-500/30 text-gh-coral font-bold text-[10px]">Del</button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+</div>

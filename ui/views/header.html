@@ -1,0 +1,1009 @@
+  <!-- FLOATING APPLIANCE TOAST NOTIFICATION -->
+  <div x-show="appToast" x-cloak x-transition.opacity.duration.150ms
+    class="fixed bottom-4 right-5 z-[90] font-mono text-xs px-4 py-2.5 rounded-xl border shadow-2xl flex items-center space-x-2.5"
+    :class="appToast && appToast.tone==='coral' ? 'bg-[#1a0b0e] border-red-500/50 text-gh-coral' : (appToast && appToast.tone==='cyan' ? 'bg-[#091524] border-gh-cyan/50 text-gh-cyan' : 'bg-[#091c14] border-emerald-500/50 text-gh-green')">
+    <span class="w-2 h-2 rounded-full" :class="appToast && appToast.tone==='coral' ? 'bg-gh-coral' : (appToast && appToast.tone==='cyan' ? 'bg-gh-cyan' : 'bg-gh-green')"></span>
+    <span class="font-bold" x-text="appToast ? appToast.msg : ''"></span>
+  </div>
+
+  <!-- CTRL+K APPLIANCE COMMAND & QUICK-JUMP PALETTE MODAL -->
+  <div x-show="cmdPaletteOpen" x-cloak @keydown.escape.window="closeCmdPalette()"
+    class="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-start justify-center pt-[10vh] p-4 font-mono text-xs">
+    <div @click.outside="closeCmdPalette()" class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[76vh]">
+      <div class="px-4 py-3 bg-[#06090e] border-b border-gh-border flex items-center space-x-3">
+        <svg class="w-4 h-4 text-gh-cyan shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="mech-cmd-palette-input" x-model="cmdQuery" @input="cmdSelIdx=0"
+          @keydown.down.prevent="moveCmdSelection(1)"
+          @keydown.up.prevent="moveCmdSelection(-1)"
+          @keydown.enter.prevent="execCmdItem()"
+          type="text"
+          placeholder="Jump to any Function Block (Pop-Out Studio), Global Variable (g.*), HAL Driver, or Module..."
+          class="flex-1 bg-transparent border-0 text-gh-text font-bold text-xs focus:outline-none">
+        <span class="text-[10px] px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-muted font-bold">ESC</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto divide-y divide-gh-border/50 p-1.5">
+        <template x-if="!cmdPaletteItems().length">
+          <div class="py-10 text-center text-gh-muted">No matching blocks, globals, drivers, or modules found.</div>
+        </template>
+        <template x-for="(item, idx) in cmdPaletteItems()" :key="item.key">
+          <div @click="execCmdItem(item)" @mouseenter="cmdSelIdx = idx"
+            :class="cmdSelIdx === idx ? 'bg-blue-500/15 border-gh-cyan' : 'bg-transparent border-transparent hover:bg-white/[0.03]'"
+            class="px-3 py-2.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center space-x-2">
+                <span class="text-[9px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider shrink-0" :class="item.badgeColor" x-text="item.category"></span>
+                <span class="font-bold text-gh-text text-xs truncate" x-text="item.title"></span>
+              </div>
+              <div class="text-[10.5px] text-gh-muted truncate mt-0.5" x-text="item.subtitle"></div>
+            </div>
+            <div class="flex items-center space-x-1.5 shrink-0">
+              <template x-if="item.hasAlt">
+                <button @click.stop="closeCmdPalette(); item.altAction()" class="px-2 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-[10px] text-gh-muted hover:text-gh-cyan font-bold">Directory</button>
+              </template>
+              <span class="text-[10.5px] px-2.5 py-1 rounded bg-[#06090e] border border-gh-border text-gh-cyan font-bold" x-text="item.rightHint"></span>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div class="px-4 py-2 bg-[#06090e] border-t border-gh-border flex items-center justify-between text-[10px] text-gh-muted">
+        <div class="flex items-center space-x-3">
+          <span><strong class="text-gh-cyan">↑↓</strong> Navigate</span>
+          <span><strong class="text-gh-cyan">↵ Enter</strong> Launch / Pop-Out</span>
+          <span><strong class="text-gh-cyan">ESC</strong> Dismiss</span>
+        </div>
+        <span class="text-gh-purple font-bold">LYLAT APPLIANCE COMMAND BUS</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ARCHITECTURE & SYSTEM INTENTIONS + LIVE DIAGNOSTICS MODAL -->
+  <div id="arch-intentions-modal" x-show="archIntentionsModal" x-cloak @keydown.escape.window="archIntentionsModal = false"
+    style="z-index: 9998;"
+    class="fixed inset-0 z-[9998] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono text-xs">
+    <div @click.outside="archIntentionsModal = false" class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div class="px-5 py-3.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#58a6ff]"></span>
+          <span class="font-extrabold text-sm text-white uppercase tracking-wider">Mech Studio // Architecture &amp; System Intentions</span>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/40 text-gh-cyan font-bold" x-text="(state.system_diag && state.system_diag.abi_tag) || 'x86_64_glibc'"></span>
+        </div>
+        <button @click="archIntentionsModal = false" class="px-3 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-text font-bold text-xs">Close [ESC]</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- Live Node Diagnostics Strip -->
+        <div class="p-3.5 rounded-xl bg-[#06090e] border border-gh-steel grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Hostname</div>
+            <div class="text-xs font-extrabold text-gh-cyan mt-0.5 truncate" x-text="(state.system_diag && state.system_diag.hostname) || 'mech-plc'"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Fleet Profile</div>
+            <div class="text-xs font-extrabold text-gh-green mt-0.5 truncate" x-text="(state.hal_io && state.hal_io.mode) || 'DELL_GATEWAY_3001'"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">ABI Tag</div>
+            <div class="text-xs font-extrabold text-gh-purple mt-0.5 truncate" x-text="(state.system_diag && state.system_diag.abi_tag) || 'x86_64_glibc'"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">RSS Memory</div>
+            <div class="text-xs font-extrabold text-gh-amber mt-0.5" x-text="`${state.process_rss_mb || 14.2} MB`"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Open FDs</div>
+            <div class="text-xs font-extrabold text-white mt-0.5" x-text="(state.system_diag && state.system_diag.open_fds) || 12"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Flash Wear Guard</div>
+            <div class="text-[10.5px] font-extrabold text-gh-green mt-0.5 truncate" x-text="(state.system_diag && state.system_diag.flash_wear_guard) || 'ACTIVE (SHM+WAL)'"></div>
+          </div>
+        </div>
+
+        <!-- 5 Core Engineering Intentions -->
+        <div class="space-y-2.5">
+          <div class="p-3.5 rounded-xl bg-[#080d14] border border-gh-border space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-cyan text-xs">1. Deterministic Native Dlang PLC Runtime (LDC2 -O3 -release)</span>
+              <span class="text-[9.5px] px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 text-gh-cyan font-bold">NATIVE .SO</span>
+            </div>
+            <p class="text-[11.5px] text-gh-muted leading-relaxed">All Function Blocks and HAL drivers compile directly to native machine code (<code class="text-gh-cyan">ldc2 -O3 -release -shared</code>) loaded via <code class="text-gh-cyan">dlopen</code>. Cyclic tasks and PID loops run on hardware <code class="text-gh-amber">CLOCK_MONOTONIC</code> nanosecond timers with zero Python GIL or garbage-collection jitter.</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#080d14] border border-gh-border space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-green text-xs">2. /dev/shm Lock-Free Process Image &amp; TwinCAT Latch/Commit</span>
+              <span class="text-[9.5px] px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green font-bold">64-BIT LONG + SEQLOCK</span>
+            </div>
+            <p class="text-[11.5px] text-gh-muted leading-relaxed">Global variables (<code class="text-gh-cyan">g.*</code>) live in a 173 KB memory-mapped <code class="text-gh-cyan">/dev/shm/mech_gvl</code> segment protected by atomic seqlocks. Physical inputs latch before each scan and physical outputs commit atomically after each scan. All <code class="text-gh-purple">int</code> globals are backed by 64-bit signed <code class="text-gh-purple">long</code> (<code class="text-gh-purple">int64_t</code>).</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#080d14] border border-gh-border space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-amber text-xs">3. Zero-Bloat Hardware Ergonomics &amp; Native Edge ML</span>
+              <span class="text-[9.5px] px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber font-bold">1-CLICK SDK</span>
+            </div>
+            <p class="text-[11.5px] text-gh-muted leading-relaxed">Combines Arduino-simplicity (<code class="text-gh-cyan">digitalRead</code>, <code class="text-gh-cyan">analogWrite</code>, <code class="text-gh-cyan">mapClamp</code>, <code class="text-gh-cyan">smooth</code>), IEC-61131-3 PLC timers (<code class="text-gh-cyan">risingEdge</code>, <code class="text-gh-cyan">ton</code>, <code class="text-gh-cyan">every</code>), linear lookup tables (<code class="text-gh-cyan">lut.interp</code>), rolling DSP arrays (<code class="text-gh-cyan">arr.rms</code>, <code class="text-gh-cyan">arr.crestFactor</code>), and pure-Dlang Isolation Forest anomaly scoring (<code class="text-gh-purple">ml.isolationScore</code>).</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#080d14] border border-gh-border space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-purple text-xs">4. SD/eMMC Flash Immortality (Alpine &amp; Embedded Linux Ready)</span>
+              <span class="text-[9.5px] px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/30 text-gh-purple font-bold">ZERO SCAN WRITES</span>
+            </div>
+            <p class="text-[11.5px] text-gh-muted leading-relaxed">Zero disk writes occur during normal PLC scan cycles. All block compilation occurs in <code class="text-gh-cyan">/dev/shm/mech_build</code> (RAM tmpfs), <code class="text-gh-cyan">SHM_VOLATILE</code> tags never touch SQLite, and <code class="text-gh-amber">RETAINED</code> tags flush via WAL (<code class="text-gh-cyan">synchronous=NORMAL, temp_store=MEMORY</code>) only when their value actually changes.</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-[#080d14] border border-gh-border space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-cyan text-xs">5. Heterogeneous Peer-to-Peer Fleet RPC &amp; 1-Click Git Updater</span>
+              <span class="text-[9.5px] px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 text-gh-cyan font-bold">X86_64 + ARM64 + MUSL</span>
+            </div>
+            <p class="text-[11.5px] text-gh-muted leading-relaxed">Seamless cartridge portability across Debian (<code class="text-gh-cyan">glibc</code>), Alpine Linux (<code class="text-gh-cyan">musl</code> / OpenRC on Dell Edge Gateway 3001), Dell Latitude 7212 Rugged Extreme tablets, OnLogic Karbon 300, and Raspberry Pi 3/4/5 with automatic ABI detection and repo-agnostic 1-click Git updates.</p>
+          </div>
+        </div>
+
+        <!-- ARCHITECTURAL BOUNDARIES // WHAT MECH STUDIO WILL NEVER DO -->
+        <div id="arch-modal-never-do-section" class="p-4 rounded-xl bg-[#06090e] border border-red-500/40 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gh-border pb-2">
+            <div>
+              <div class="text-xs font-extrabold text-gh-coral uppercase tracking-wider">⊘ ARCHITECTURAL BOUNDARIES // WHAT MECH STUDIO WILL NEVER DO</div>
+              <div class="text-[11px] text-gh-muted mt-0.5">Permanent anti-bloat commitments protecting deterministic native performance, zero lock-in, and long-term maintainability.</div>
+            </div>
+            <span class="text-[9.5px] px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-gh-coral font-bold uppercase">5 Non-Goals</span>
+          </div>
+          <div class="grid grid-cols-1 gap-2.5 text-[11px] leading-relaxed select-text">
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-coral text-[11.5px]">1. No IEC 61131-3 Graphical Ladder Logic (LD), Function Block Diagrams (FBD), or Legacy Structured Text (ST) Compilers</div>
+              <p class="text-gh-muted">Mech Studio is a native Dlang/C++17 engineering workshop, not a 1980s relay-ladder emulator. Every control algorithm is written in clean, version-controlled, human-readable native code with 1-click PLC timers (<code class="text-gh-cyan">ton</code>, <code class="text-gh-cyan">tof</code>, <code class="text-gh-cyan">risingEdge</code>) rather than proprietary drag-and-drop ladder rungs.</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-amber text-[11.5px]">2. No Core CNC G-Code Interpreter or 6-DOF Robot Inverse Kinematics Solver</div>
+              <p class="text-gh-muted">Mech Studio orchestrates cells, machines, thermal/fluid loops, and fleet telemetry. Sub-microsecond step/direction motion interpolation and multi-axis CNC lookahead belong on dedicated real-time motion controllers (LinuxCNC, GRBL, Klipper, or servo drives) commanded by Mech Studio over serial, CAN, or Ethernet.</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-cyan text-[11.5px]">3. No Universal EtherCAT Master ESI XML Parser or Proprietary Fieldbus Stack</div>
+              <p class="text-gh-muted">We will never bloat the core binary with a multi-megabyte XML slave-description compiler or vendor-locked fieldbus configurator. Deterministic I/O is handled through direct Linux kernel interfaces (<code class="text-gh-cyan">/dev/gpiochip*</code>, SocketCAN, RS-485/Modbus, I2C/SPI) or clean C ABI (<code class="text-gh-cyan">.so</code>) HAL cartridges.</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-purple text-[11.5px]">4. No Heavyweight OPC-UA XML/SOAP Enterprise Middleware</div>
+              <p class="text-gh-muted">Mech Studio communicates via zero-boilerplate JSON REST RPC, lock-free <code class="text-gh-cyan">/dev/shm/mech_gvl</code> shared memory, SQLite WAL, and MariaDB/PostgreSQL connectors—never multi-layer SOAP/XML certificate enterprise hierarchies.</p>
+            </div>
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-green text-[11.5px]">5. No Native Windows Runtime Port</div>
+              <p class="text-gh-muted">The Mech Studio runtime is unapologetically built around Linux kernel primitives (<code class="text-gh-cyan">/dev/shm</code> POSIX tmpfs, <code class="text-gh-cyan">SCHED_FIFO</code> real-time threads, <code class="text-gh-cyan">termios</code>, <code class="text-gh-cyan">SocketCAN</code>, and <code class="text-gh-cyan">gpiochip</code> ioctls). Windows laptops are first-class browser clients for the Web IDE, while the control engine runs strictly on deterministic Linux appliances.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-[#06090e] border-t border-gh-border flex items-center justify-between gap-3 flex-wrap">
+        <div class="space-y-0.5">
+          <div class="text-[10.5px] text-gh-muted">
+            CLI Updater: <code class="text-gh-cyan select-all">./update.sh</code> • Native LDC2 Shared-Object Runtime (<code class="text-gh-amber">/dev/shm/mech_gvl</code>)
+          </div>
+          <div class="text-[10px] text-gh-green font-semibold">
+            Copyright (c) 2026 StructBuild255. All rights reserved. Licensed under the GNU General Public License v3.0 (GPL-3.0). Separate commercial OEM licensing and integration inquiries: StructBuild255 &lt;structbuild255@proton.me&gt; • https://github.com/StructBuild255
+          </div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button @click="archIntentionsModal = false" class="px-3.5 py-1.5 rounded-lg bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text font-bold text-xs">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REPO-AGNOSTIC 1-CLICK SYSTEM UPDATER MODAL -->
+  <div id="mech-system-update-modal" x-show="sysUpdateModalOpen" x-cloak @keydown.escape.window="if(!sysUpdateBusy) sysUpdateModalOpen = false"
+    style="z-index: 9998;"
+    class="fixed inset-0 z-[9998] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono text-xs">
+    <div @click.outside="if(!sysUpdateBusy) sysUpdateModalOpen = false"
+      class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div class="px-5 py-3.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+          <span class="font-extrabold text-sm text-white uppercase tracking-wider">System Updater // Git Remote &amp; Native LDC2 Build</span>
+        </div>
+        <button @click="if(!sysUpdateBusy) sysUpdateModalOpen = false" :disabled="sysUpdateBusy"
+          class="px-3 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-text font-bold text-xs">Close [ESC]</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- 1. Active Git Remote URL Configuration -->
+        <div class="p-3.5 rounded-xl bg-[#06090e] border border-gh-steel space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-gh-cyan">Active Git Remote URL (<code class="text-gh-purple">origin</code>)</label>
+            <span class="text-[10px] text-gh-muted">Public GitHub / GitLab or Self-Hosted Git Mirror</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <input id="inp-system-git-remote" x-model="sysUpdateRemoteInput" :disabled="!canEdit() || sysUpdateBusy"
+              type="text" placeholder="https://.../Mech-Studio.git"
+              class="inp py-1.5 px-3 text-xs font-bold text-gh-cyan flex-1 select-text">
+            <button id="btn-save-git-remote" x-show="canEdit()" @click="saveSystemGitRemote()" :disabled="sysUpdateSavingRemote || sysUpdateBusy"
+              class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow transition shrink-0">
+              <span x-text="sysUpdateSavingRemote ? 'Saving...' : 'Save Remote'"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Branch, Local Commit, Remote Commit & Update Status -->
+        <div class="p-3.5 rounded-xl bg-[#080d14] border border-gh-border grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Active Branch</div>
+            <div class="text-xs font-extrabold text-gh-purple mt-0.5 truncate" x-text="(sysUpdateInfo && sysUpdateInfo.branch) || state.git_branch || 'main'"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Local Commit</div>
+            <div class="text-xs font-extrabold text-gh-cyan mt-0.5 truncate" x-text="(sysUpdateInfo && sysUpdateInfo.local_hash) || state.git_hash || 'HEAD'"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Remote Commit</div>
+            <div class="text-xs font-extrabold text-gh-amber mt-0.5 truncate" x-text="(sysUpdateInfo && sysUpdateInfo.remote_hash) || state.git_hash || 'HEAD'"></div>
+          </div>
+          <div>
+            <div class="text-[9.5px] uppercase text-gh-muted font-bold">Status</div>
+            <div class="mt-0.5">
+              <template x-if="sysUpdateChecking">
+                <span class="text-[11px] font-bold text-gh-cyan">⟳ Checking...</span>
+              </template>
+              <template x-if="!sysUpdateChecking && sysUpdateInfo && sysUpdateInfo.behind_count > 0">
+                <span class="text-[11px] font-extrabold text-gh-green" x-text="`${sysUpdateInfo.behind_count} commit(s) behind`"></span>
+              </template>
+              <template x-if="!sysUpdateChecking && (!sysUpdateInfo || !sysUpdateInfo.behind_count)">
+                <span class="text-[11px] font-extrabold text-gh-green">✓ Up to Date</span>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Upstream Changelog -->
+        <div class="p-3.5 rounded-xl bg-[#06090e] border border-gh-border space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-gh-amber">Upstream Commits (<code class="text-gh-cyan" x-text="`HEAD..origin/${(sysUpdateInfo && sysUpdateInfo.branch) || state.git_branch || 'main'}`"></code>)</span>
+            <button id="btn-check-update-again" @click="checkSystemUpdate()" :disabled="sysUpdateChecking || sysUpdateBusy"
+              class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-[10.5px] text-gh-cyan font-bold transition">
+              <span x-text="sysUpdateChecking ? 'Checking...' : '↻ Check Now'"></span>
+            </button>
+          </div>
+          <template x-if="sysUpdateInfo && sysUpdateInfo.fetch_warning">
+            <div class="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-gh-amber text-[11px]" x-text="sysUpdateInfo.fetch_warning"></div>
+          </template>
+          <template x-if="sysUpdateInfo && sysUpdateInfo.changelog && sysUpdateInfo.changelog.trim().length > 0">
+            <pre class="p-3 rounded-lg bg-[#04070b] border border-gh-steel text-[11px] text-gh-green font-mono whitespace-pre-wrap select-text max-h-36 overflow-y-auto" x-text="sysUpdateInfo.changelog"></pre>
+          </template>
+          <template x-if="!sysUpdateInfo || !sysUpdateInfo.changelog || !sysUpdateInfo.changelog.trim().length">
+            <div class="py-2 text-[11px] text-gh-muted">No pending upstream commits on <code class="text-gh-purple" x-text="`origin/${(sysUpdateInfo && sysUpdateInfo.branch) || state.git_branch || 'main'}`"></code>. Running update will verify fast-forward sync, recompile <code class="text-gh-cyan">mech_studio_server</code> with LDC2, and restart the service.</div>
+          </template>
+        </div>
+
+        <!-- 4. Live Build & Restart Output Log -->
+        <div x-show="sysUpdateLog" class="space-y-1.5">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-gh-cyan">Updater &amp; LDC2 Build Output</div>
+          <pre class="p-3 rounded-xl bg-[#04070b] border border-gh-cyan/50 text-[11px] text-gh-green font-mono whitespace-pre-wrap select-text max-h-48 overflow-y-auto" x-text="sysUpdateLog"></pre>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-[#06090e] border-t border-gh-border flex items-center justify-between gap-3 flex-wrap">
+        <div class="text-[10.5px] text-gh-muted">
+          Preserves all <code class="text-gh-cyan">.sqlite</code> cartridges &amp; <code class="text-gh-amber">RETAINED</code> globals across updates.
+        </div>
+        <div class="flex items-center space-x-2">
+          <button id="btn-install-update-restart" x-show="canEdit()" @click="runSystemUpdate()" :disabled="sysUpdateBusy"
+            class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs shadow transition flex items-center space-x-1.5">
+            <span :class="sysUpdateBusy ? 'animate-spin inline-block' : ''">⟳</span>
+            <span x-text="sysUpdateBusy ? 'Installing Update & Restarting...' : 'Install Update & Restart'"></span>
+          </button>
+          <button @click="if(!sysUpdateBusy) sysUpdateModalOpen = false" :disabled="sysUpdateBusy"
+            class="px-3.5 py-1.5 rounded-lg bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text font-bold text-xs">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GLOBAL APPLIANCE HARDWARE & SYSTEM SETTINGS MODAL (ARDUINO-STYLE BOARD MANAGER + SYSTEM DECLARATION & LICENSE) -->
+  <div id="mech-appliance-settings-modal" x-show="applianceSettingsModalOpen" x-cloak @keydown.escape.window="if(!halImportBusy && !halInitializingBusy) applianceSettingsModalOpen = false"
+    style="z-index: 9999;"
+    class="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono text-xs">
+    <div @click.outside="if(!halImportBusy && !halInitializingBusy) applianceSettingsModalOpen = false"
+      class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="px-5 py-3.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full"
+            :class="isHalInitialized() ? 'bg-gh-green shadow-[0_0_8px_#3fb950]' : 'bg-gh-coral shadow-[0_0_8px_#ff7b72]'"></span>
+          <span class="font-extrabold text-sm text-white uppercase tracking-wider">Appliance Settings &amp; Hardware Board Manager</span>
+          <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold"
+            :class="isHalInitialized() ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-red-500/15 border-red-500/40 text-gh-coral'"
+            x-text="isHalInitialized() ? `INITIALIZED: ${activeHalProfileId()}` : 'HAL: UNCONFIGURED (NONE)'"></span>
+        </div>
+        <button @click="applianceSettingsModalOpen = false"
+          class="px-3 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-text font-bold text-xs">Close [ESC]</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- 1. Arduino-Style Hardware Board Manager & Explicit Initialize Workflow -->
+        <div class="p-4 rounded-xl bg-[#06090e] border border-gh-steel space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <div class="text-xs font-extrabold text-gh-amber uppercase tracking-wider">Hardware Board Manager (<code class="text-gh-cyan">hal_build/*.d</code> Cartridges)</div>
+              <div class="text-[11px] text-gh-muted mt-0.5">Select a target hardware cartridge below and click <strong class="text-gh-green">⚡ Initialize Hardware</strong>. Selecting a board in the dropdown does <em>not</em> probe or activate hardware until initialized.</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg border font-extrabold text-[10.5px]"
+              :class="isHalInitialized() ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-amber-500/15 border-amber-500/40 text-gh-amber'"
+              x-text="`hal.profile() == &quot;${activeHalProfileId()}&quot;`"></span>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="sys-hal-board-select" name="sel-global-hal-profile"
+              x-model="halSettingsSelectedProfile"
+              @change="halSettingsSelectedProfile = $event.target.value; _userChangedHalSelect = true"
+              :disabled="!canEdit() || halInitializingBusy"
+              class="inp py-2 px-3 text-xs font-bold text-gh-cyan flex-1 min-w-[280px]">
+              <option value="NONE" :selected="halSettingsSelectedProfile === 'NONE'">-- No Hardware Profile Selected (Unconfigured) --</option>
+              <template x-for="p in halProfilesList()" :key="'hal_prof_opt_' + p.id">
+                <option :value="p.id" :selected="halSettingsSelectedProfile === p.id"
+                  x-text="`${p.is_core ? '[CORE]' : '[CUSTOM]'} ${p.id} — ${p.title} (hal_build/${p.d_filename || (p.id + '.d')})`"></option>
+              </template>
+            </select>
+
+            <button id="btn-initialize-hal-board" x-show="canEdit()" type="button"
+              @click="initializeSelectedHalBoard()"
+              :disabled="halInitializingBusy"
+              class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold text-xs shadow transition shrink-0 flex items-center space-x-1.5"
+              title="Safely pause backplane, compile hal_build/<Board>.d via LDC2, probe board hardware, and bind I/O">
+              <span x-text="halInitializingBusy ? '⏳ Initializing...' : '⚡ Initialize Hardware'"></span>
+            </button>
+
+            <button id="btn-deinitialize-hal-board" x-show="canEdit()" type="button"
+              @click="deinitializeHalBoard()"
+              :disabled="halInitializingBusy"
+              class="px-3.5 py-2 rounded-lg bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 disabled:opacity-40 text-gh-coral font-extrabold text-xs transition shrink-0"
+              title="Force all outputs SAFE-OFF (0), close hardware handles, and return node to NONE (UNCONFIGURED)">
+              De-Initialize / Unbind Hardware
+            </button>
+
+            <button id="btn-export-hal-cartridge" x-show="halSettingsSelectedProfile !== 'NONE'" type="button"
+              @click="exportHalProfileCartridge(halSettingsSelectedProfile)"
+              class="px-3 py-2 rounded-lg bg-[#0b1320] border border-gh-cyan/50 hover:border-gh-cyan text-gh-cyan font-bold text-xs transition shrink-0"
+              title="Download this hardware profile's .d source cartridge">
+              ⬇ Export .d
+            </button>
+
+            <button id="btn-toggle-custom-hal-board" x-show="canEdit()" type="button"
+              @click="halCustomBoardOpen = !halCustomBoardOpen"
+              :class="halCustomBoardOpen ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan' : 'bg-[#090d14] border-gh-steel hover:border-gh-cyan text-gh-cyan'"
+              class="px-3 py-2 rounded-lg border font-bold text-xs transition shrink-0 flex items-center space-x-1"
+              title="Toggle custom .d hardware board cartridge installer">
+              <span x-text="halCustomBoardOpen ? '▾ Hide Custom Board Installer' : '+ Install Custom Board (.d File or URL)'"></span>
+            </button>
+
+            <template x-if="canEdit() && halSettingsSelectedProfile !== 'NONE' && selectedSettingsHalProfileEntry() && !selectedSettingsHalProfileEntry().is_core">
+              <button id="btn-delete-custom-hal-profile" type="button"
+                @click="deleteSelectedCustomHalProfile(halSettingsSelectedProfile)"
+                class="px-3 py-2 rounded-lg bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs transition shrink-0">
+                Delete Custom
+              </button>
+            </template>
+          </div>
+
+          <!-- Selected Profile Summary Strip -->
+          <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[11px]">
+            <div>
+              <div class="text-[9.5px] uppercase text-gh-muted font-bold">Selected Board</div>
+              <div class="font-extrabold truncate mt-0.5"
+                :class="halSettingsSelectedProfile === 'NONE' ? 'text-gh-coral' : 'text-gh-cyan'"
+                x-text="selectedSettingsHalProfileEntry().id"></div>
+            </div>
+            <div>
+              <div class="text-[9.5px] uppercase text-gh-muted font-bold">Live Status</div>
+              <div class="font-extrabold mt-0.5"
+                :class="(isHalInitialized() && activeHalProfileId() === selectedSettingsHalProfileEntry().id) ? 'text-gh-green' : 'text-gh-amber'"
+                x-text="(isHalInitialized() && activeHalProfileId() === selectedSettingsHalProfileEntry().id) ? 'INITIALIZED & ACTIVE' : (halSettingsSelectedProfile === 'NONE' ? 'UNCONFIGURED (OFF)' : 'STAGED (CLICK INITIALIZE)')"></div>
+            </div>
+            <div>
+              <div class="text-[9.5px] uppercase text-gh-muted font-bold">Digital Channels</div>
+              <div class="font-extrabold text-white mt-0.5"
+                x-text="`${selectedSettingsHalProfileEntry().di_count || 0}× DI • ${selectedSettingsHalProfileEntry().do_count || 0}× DO`"></div>
+            </div>
+            <div>
+              <div class="text-[9.5px] uppercase text-gh-muted font-bold">Analog Channels</div>
+              <div class="font-extrabold text-gh-amber mt-0.5"
+                x-text="`${selectedSettingsHalProfileEntry().ai_count || 0}× AI • ${selectedSettingsHalProfileEntry().ao_count || 0}× AO`"></div>
+            </div>
+            <div>
+              <div class="text-[9.5px] uppercase text-gh-muted font-bold">Cartridge Source</div>
+              <div class="font-bold text-gh-muted truncate mt-0.5"
+                x-text="halSettingsSelectedProfile === 'NONE' ? 'None (Probing Disabled)' : `hal_build/${selectedSettingsHalProfileEntry().d_filename || (selectedSettingsHalProfileEntry().id + '.d')}`"></div>
+            </div>
+          </div>
+
+          <!-- Collapsible + Install Custom Board (.d File or URL) Developer Form -->
+          <div x-show="canEdit() && halCustomBoardOpen" x-cloak class="p-3.5 rounded-xl bg-[#090d14] border border-gh-cyan/40 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <div class="text-xs font-extrabold text-gh-cyan uppercase tracking-wider">+ Install Custom Board (<code class="text-gh-purple">hal_build/*.d</code>)</div>
+                <div class="text-[11px] text-gh-muted mt-0.5">Install support for a new hardware board without rebuilding the core server binary. Upload a <code class="text-gh-cyan">.d</code> cartridge or fetch from a raw URL; compiles via <code class="text-gh-amber">ldc2 -shared</code> into <code class="text-gh-cyan">/dev/shm/mech_build/libhal_&lt;Board&gt;.so</code>.</div>
+              </div>
+              <div class="flex items-center space-x-2">
+                <button type="button" @click="loadSampleHalProfileTemplate()"
+                  class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-amber text-gh-amber font-bold text-[10.5px] transition">
+                  Load Sample .d Template
+                </button>
+                <label class="px-2.5 py-1 rounded bg-blue-500/15 border border-blue-500/40 hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px] cursor-pointer transition">
+                  <span>Upload .d File</span>
+                  <input type="file" accept=".d,.txt" @change="handleHalProfileFileUpload($event)" class="hidden">
+                </label>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div class="sm:col-span-4">
+                <label class="lbl">Board Profile ID (e.g. <code class="text-gh-cyan">WAVESHARE_8CH</code>)</label>
+                <input id="inp-hal-import-id" x-model="halImportId" type="text" placeholder="CUSTOM_MODBUS_IO"
+                  class="inp py-1.5 px-2.5 text-xs font-bold text-gh-amber uppercase">
+              </div>
+              <div class="sm:col-span-8">
+                <label class="lbl">Raw <code class="text-gh-cyan">.d</code> Cartridge URL (Optional — GitHub Raw / Local Mirror)</label>
+                <input id="inp-hal-import-url" x-model="halImportUrl" type="text" placeholder="https://raw.githubusercontent.com/.../hal_build/My_Board.d"
+                  class="inp py-1.5 px-2.5 text-xs font-bold text-gh-cyan">
+              </div>
+            </div>
+
+            <div>
+              <label class="lbl">Dlang HAL Cartridge Source (<code class="text-gh-purple">// @hal_profile: {...}</code> manifest + <code class="text-gh-green">mech_board_init / mech_board_scan / mech_board_safe_off</code>)</label>
+              <textarea id="txt-hal-import-code" x-model="halImportCode" rows="6"
+                placeholder="// @hal_profile: {&quot;id&quot;:&quot;CUSTOM_IO&quot;,&quot;title&quot;:&quot;Custom Board&quot;,&quot;di_count&quot;:8,&quot;do_count&quot;:8,&quot;ai_count&quot;:2,&quot;ao_count&quot;:2,&quot;sdk_snippets&quot;:[]}"
+                class="inp font-mono text-[11px] text-gh-text leading-relaxed select-text"></textarea>
+            </div>
+
+            <div class="flex items-center justify-between flex-wrap gap-2 pt-1">
+              <label class="inline-flex items-center space-x-2 cursor-pointer text-xs text-gh-text font-bold">
+                <input type="checkbox" x-model="halImportActivate" class="rounded bg-gh-inset border-gh-border text-gh-cyan">
+                <span>Initialize &amp; activate board immediately after installing</span>
+              </label>
+              <button id="btn-submit-hal-profile-import" type="button" @click="submitHalProfileImport()" :disabled="halImportBusy"
+                class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-extrabold text-xs shadow transition">
+                <span x-text="halImportBusy ? 'Compiling .so via LDC2...' : '+ Install &amp; Compile Board Cartridge'"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Live Hardware Initialization Diagnostic Console -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[10px] uppercase tracking-wider font-extrabold text-gh-muted">
+              <span>Hardware Initialization &amp; LDC2 Cartridge Diagnostic Log</span>
+              <span class="text-gh-cyan" x-text="isHalInitialized() ? `Active: ${activeHalProfileId()}` : 'Zero Background Probing'"></span>
+            </div>
+            <pre id="hal-init-diag-console"
+              class="p-3 rounded-lg bg-[#04070b] border border-gh-border text-[10.5px] text-gh-green font-mono whitespace-pre-wrap max-h-36 overflow-y-auto leading-relaxed select-text"
+              x-text="halDiagConsoleOutput()"></pre>
+          </div>
+        </div>
+
+        <!-- 1B. Power-Loss Resilience, Soft RAM Limit & Store-and-Forward Webhook Queue -->
+        <div id="settings-resilience-ram-section" class="p-4 rounded-xl bg-[#06090e] border border-gh-steel space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gh-border pb-2.5">
+            <div>
+              <div class="text-xs font-extrabold text-gh-cyan uppercase tracking-wider">⚡ Power-Loss Resilience, Soft RAM Threshold &amp; Webhook Outbox</div>
+              <div class="text-[11px] text-gh-muted mt-0.5">Engineer-programmable memory guard (<code class="text-gh-cyan">hal.ramMb()</code> / <code class="text-gh-cyan">hal.ramLimitMb()</code>), boot-order warmup timer (<code class="text-gh-cyan">hal.uptimeMs()</code>), and store-and-forward webhook retry ring buffer.</div>
+            </div>
+            <span class="px-2.5 py-1 rounded text-[10px] font-extrabold uppercase border"
+              :class="state.sys_ram_over_limit ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green'"
+              x-text="state.sys_ram_over_limit ? '⚠ RAM OVER LIMIT (sys_ram_over_limit=true)' : '● RAM NOMINAL'"></span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="text-[10px] font-bold text-gh-muted uppercase">Current Process RSS</div>
+              <div class="text-sm font-extrabold" :class="state.sys_ram_over_limit ? 'text-gh-coral' : 'text-gh-green'"
+                x-text="`${Number(state.process_rss_mb || 0).toFixed(1)} MB`"></div>
+              <div class="text-[10px] text-gh-muted">SDK: <code class="text-gh-cyan">hal.ramMb()</code> / <code class="text-gh-cyan">g.sys_ram_mb</code></div>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1.5">
+              <div class="text-[10px] font-bold text-gh-muted uppercase">Soft RAM Threshold (MB)</div>
+              <div class="flex items-center space-x-1.5">
+                <input id="inp-sys-ram-limit-mb" type="number" min="16" max="65536" step="16"
+                  x-model.number="sysRamLimitInput"
+                  class="w-24 px-2 py-1 rounded bg-[#04070b] border border-gh-border text-gh-amber font-bold text-xs focus:outline-none focus:border-gh-amber">
+                <button type="button" @click="saveSystemRamLimit()"
+                  class="px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 hover:border-gh-amber text-gh-amber font-bold text-[10.5px] transition">
+                  Save Limit
+                </button>
+              </div>
+              <div class="text-[10px] text-gh-muted">SDK: <code class="text-gh-cyan">hal.ramLimitMb()</code></div>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="text-[10px] font-bold text-gh-muted uppercase">Service Uptime (Boot Holdoff)</div>
+              <div class="text-sm font-extrabold text-gh-cyan" x-text="formatUptimeHuman(state.sys_uptime_ms)"></div>
+              <div class="text-[10px] text-gh-muted">SDK: <code class="text-gh-cyan">hal.uptimeMs()</code></div>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="text-[10px] font-bold text-gh-muted uppercase">Store &amp; Forward Webhook Queue</div>
+              <div class="text-sm font-extrabold"
+                :class="((state.webhook_queue && state.webhook_queue.depth) || 0) > 0 ? 'text-gh-amber' : 'text-gh-green'"
+                x-text="`${(state.webhook_queue && state.webhook_queue.depth) || 0} / 64 Pending`"></div>
+              <div class="text-[10px] text-gh-muted">SDK: <code class="text-gh-cyan">webhook.send(name, msg)</code></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1C. Network Interface Roles & Native Kernel WireGuard Mesh (mech0) -->
+        <div id="settings-network-wg-section" class="p-4 rounded-xl bg-[#06090e] border border-gh-steel space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gh-border pb-2.5">
+            <div>
+              <div class="text-xs font-extrabold text-gh-cyan uppercase tracking-wider">🔒 Network Interface Roles &amp; Kernel WireGuard Mesh (<code class="text-gh-green">mech0</code> on <code class="text-gh-cyan">10.77.0.0/24</code>)</div>
+              <div class="text-[11px] text-gh-muted mt-0.5">Per-port physical NIC isolation (<code class="text-gh-cyan">MESH_CARRIER</code>, <code class="text-gh-amber">FIELD_IO_RAW</code>, <code class="text-gh-purple">UPSTREAM_WAN</code>) and kernel WireGuard UDP <code class="text-gh-cyan">:51820</code> backplane encryption.</div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="px-2.5 py-1 rounded text-[10px] font-extrabold uppercase border"
+                :class="wireguardInfo().wg_enabled ? (wireguardInfo().mech0_up ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-cyan-500/15 border-cyan-500/40 text-gh-cyan') : 'bg-amber-500/20 border-amber-500/50 text-gh-amber'"
+                x-text="wireguardInfo().wg_enabled ? (wireguardInfo().mech0_up ? `● mech0 UP (${wireguardInfo().wg_ip || '10.77.0.x'})` : `● WG ARMED (${wireguardInfo().wg_ip || 'Awaiting Peers'})`) : '⚠ UNENCRYPTED BENCH MODE'"></span>
+            </div>
+          </div>
+
+          <!-- Amber Banner when BENCH_BYPASS is active -->
+          <div x-show="!wireguardInfo().wg_enabled" class="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/45 text-gh-amber text-xs font-bold flex items-center justify-between">
+            <span>⚠ UNENCRYPTED BENCH MODE (BENCH_BYPASS ACTIVE) — Peer-to-peer RPC and tag sync route directly over physical LAN IPs without WireGuard encryption.</span>
+            <button type="button" x-show="canEdit()" @click="saveWireGuardMode(true)"
+              class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-extrabold shrink-0">
+              Re-Enable Encrypted mech0 Mesh
+            </button>
+          </div>
+
+          <!-- WireGuard Identity & Mode Row -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div class="md:col-span-5 p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="text-[10px] font-bold text-gh-muted uppercase flex items-center justify-between">
+                <span>Node WireGuard Public Key (<code class="text-gh-cyan">:51820/UDP</code>)</span>
+                <button type="button" @click="navigator.clipboard && navigator.clipboard.writeText(wireguardInfo().wg_public_key || ''); showToast('Copied WireGuard Public Key', 'cyan')"
+                  class="text-[9.5px] text-gh-cyan hover:underline">Copy Key</button>
+              </div>
+              <div class="font-mono text-xs font-bold text-gh-green truncate select-all" x-text="wireguardInfo().wg_public_key || 'Generating...'"></div>
+              <div class="text-[9.5px] text-gh-muted">Private key locked in <code class="text-gh-amber">/etc/wireguard/mech_node.key</code> (<code class="text-gh-muted">0600</code>, never exported)</div>
+            </div>
+
+            <div class="md:col-span-3 p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="text-[10px] font-bold text-gh-muted uppercase">Mesh Tunnel IP (<code class="text-gh-cyan">mech0</code>)</div>
+              <div class="flex items-center space-x-1.5">
+                <input type="text" x-model="wgIpInput" :placeholder="wireguardInfo().wg_ip || '10.77.0.1'" :disabled="!canEdit()"
+                  class="inp py-1 px-2 text-xs font-bold text-gh-cyan flex-1">
+                <button type="button" x-show="canEdit()" @click="saveWireGuardMode(wireguardInfo().wg_enabled, wgIpInput)"
+                  class="px-2.5 py-1 rounded bg-blue-500/15 border border-blue-500/40 hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px] shrink-0">
+                  Set IP
+                </button>
+              </div>
+              <div class="text-[9.5px] text-gh-muted">Subnet: <code class="text-gh-cyan">10.77.0.0/24</code></div>
+            </div>
+
+            <div class="md:col-span-4 p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="text-[10px] font-bold text-gh-muted uppercase">WireGuard Mesh Mode</div>
+              <select :value="wireguardInfo().wg_enabled ? 'ENABLED' : 'BENCH_BYPASS'"
+                @change="saveWireGuardMode($event.target.value === 'ENABLED')"
+                :disabled="!canEdit()"
+                class="inp py-1 px-2 text-xs font-bold"
+                :class="wireguardInfo().wg_enabled ? 'text-gh-green' : 'text-gh-amber'">
+                <option value="ENABLED">ENABLED (Encrypted mech0 Mesh — 10.77.0.x)</option>
+                <option value="BENCH_BYPASS">BENCH_BYPASS (Unencrypted Direct LAN)</option>
+              </select>
+              <div class="text-[9.5px] text-gh-muted">Smart routing switches between <code class="text-gh-green">wg_ip</code> and <code class="text-gh-amber">physical_endpoint_ip</code></div>
+            </div>
+          </div>
+
+          <!-- Per-Port Physical Network Interface Role Assignment Table -->
+          <div class="border border-gh-border rounded-lg overflow-hidden bg-[#090d14]">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-[#0b1018] text-gh-muted text-[9.5px] uppercase border-b border-gh-border">
+                <tr>
+                  <th class="py-2 px-3">Interface</th>
+                  <th class="py-2 px-3">Link State</th>
+                  <th class="py-2 px-3">IPv4 Address</th>
+                  <th class="py-2 px-3">MAC Address</th>
+                  <th class="py-2 px-3 w-72">Assigned Appliance Port Role</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gh-border/50">
+                <template x-for="nic in physicalNicsList()" :key="'phys_nic_' + nic.iface">
+                  <tr class="hover:bg-white/[0.02]">
+                    <td class="py-2 px-3 font-extrabold text-gh-cyan" x-text="nic.iface"></td>
+                    <td class="py-2 px-3">
+                      <span class="px-2 py-0.5 rounded border text-[9.5px] font-bold uppercase"
+                        :class="nic.operstate === 'up' ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                        x-text="nic.operstate || 'unknown'"></span>
+                    </td>
+                    <td class="py-2 px-3 font-mono font-bold text-white" x-text="nic.ipv4 || 'unassigned'"></td>
+                    <td class="py-2 px-3 font-mono text-gh-muted text-[11px]" x-text="nic.mac || 'N/A'"></td>
+                    <td class="py-2 px-3">
+                      <select :value="(nicRoleDrafts && nicRoleDrafts[nic.ifname || nic.iface]) || nic.role || 'UNASSIGNED'"
+                        @change="saveNicRoleAssignment(nic.ifname || nic.iface, $event.target.value)"
+                        :disabled="!canEdit() || nic.locked"
+                        class="inp py-1 px-2 text-[11px] font-bold w-full"
+                        :class="nic.locked ? 'text-gh-purple opacity-90' : (((nicRoleDrafts && nicRoleDrafts[nic.ifname || nic.iface]) || nic.role) === 'DEDICATED_LOCAL_IO' ? 'text-gh-green' : ((((nicRoleDrafts && nicRoleDrafts[nic.ifname || nic.iface]) || nic.role) === 'MACHINE_LAN') ? 'text-gh-cyan' : 'text-gh-muted'))">
+                        <option value="WAN_UPLINK" x-text="nic.locked ? 'WAN_UPLINK — Plant / Internet Uplink [Locked]' : 'WAN_UPLINK — Plant / Internet Uplink'"></option>
+                        <option value="DEDICATED_LOCAL_IO">DEDICATED_LOCAL_IO — Isolated Local PLC Backplane (:12077)</option>
+                        <option value="MACHINE_LAN">MACHINE_LAN — Local HMI / Camera Subnet</option>
+                        <option value="UNASSIGNED">UNASSIGNED — Ignored by Local I/O</option>
+                      </select>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 2. Permanently Visible System / Appliance Declaration & Open-Source License (GPLv3) -->
+        <div id="settings-declaration-license-section" class="p-4 rounded-xl bg-[#06090e] border border-gh-steel space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gh-border pb-2.5">
+            <div>
+              <div class="text-xs font-extrabold text-gh-amber uppercase tracking-wider">◈ System / Appliance Declaration &amp; Open-Source License</div>
+              <div class="text-[11px] text-gh-muted mt-0.5">The Builder's Charter, 5 Core Engineering Intentions &amp; GNU GPLv3 License with Cartridge Ownership Boundary.</div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <button type="button" @click="openCharter()"
+                class="px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 hover:border-gh-amber text-gh-amber font-bold text-[10.5px] transition">
+                Full Charter Modal [MISSION]
+              </button>
+              <button type="button" @click="openLicense()"
+                class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 hover:border-gh-green text-gh-green font-bold text-[10.5px] transition">
+                Full License Modal [GPLv3]
+              </button>
+              <button type="button" @click="openAiManifest()"
+                class="px-2.5 py-1 rounded bg-purple-500/15 border border-purple-500/40 hover:border-gh-purple text-gh-purple font-bold text-[10.5px] transition">
+                AI Manifest [EXPORT]
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            <!-- Left Column: System / Appliance Declaration (CHARTER.txt + 5 Core Engineering Intentions) -->
+            <div class="p-3.5 rounded-lg bg-[#090d14] border border-gh-border space-y-2.5 text-[11px] leading-relaxed select-text">
+              <div class="text-[11px] font-extrabold text-gh-amber uppercase tracking-wider"># MECH STUDIO // THE BUILDER'S CHARTER &amp; MISSION</div>
+              <p class="text-gh-text">Mech Studio was not built in a boardroom to generate recurring seat licenses. It was forged in the field by an industrial controls engineer and business owner who got tired of fighting bloated, locked-down software just to make a machine run.</p>
+              <div class="space-y-1.5 text-[10.5px] text-gh-muted">
+                <div><strong class="text-gh-cyan">1. Faith, Stewardship, and Craftsmanship:</strong> <em>"Whatever you do, work at it with all your heart, as working for the Lord, not for human masters." — Colossians 3:23.</em> Good engineering is an act of stewardship: honest, transparent, resilient, and built to serve the people relying on it.</div>
+                <div><strong class="text-gh-cyan">2. Autonomy Over Padded Rooms:</strong> Modern software treats technicians and builders like liabilities, hiding the bare metal behind paywalls, cloud subscriptions, and "walled gardens." Mech Studio is a workshop, not a padded room. If you own the hardware, you have the right to control it.</div>
+                <div><strong class="text-gh-cyan">3. Killing the Boilerplate:</strong> A builder should never have to spend four hours writing socket wrappers, state-machine plumbing, or database drivers just to read a sensor and fire a relay. We handle the heavy lifting in the background so you can focus 100% on the machine's mission.</div>
+                <div><strong class="text-gh-amber">4. Dedication:</strong> <em>To my father, who taught me to build. And to the Lord, who gave us the minds to create.</em></div>
+              </div>
+              <div class="pt-2 border-t border-gh-border/70 space-y-1 text-[10.5px] text-gh-muted">
+                <div class="font-extrabold text-gh-cyan uppercase">5 Core Engineering Intentions:</div>
+                <div>• <strong class="text-white">True Industrial Appliance:</strong> Single self-contained native Dlang binary (<code class="text-gh-green">mech_studio_server</code>) + SQLite WAL + <code class="text-gh-cyan">/dev/shm/mech_gvl</code>.</div>
+                <div>• <strong class="text-white">Zero-Lock-In &amp; Complete Code Ownership:</strong> Every Function Block, HAL cartridge, and HMI is standard human-readable source code.</div>
+                <div>• <strong class="text-white">Sub-Millisecond Native Determinism:</strong> Compiled via <code class="text-gh-amber">ldc2 -O3 -release -shared</code> with lock-free shared memory tags.</div>
+              </div>
+            </div>
+
+            <!-- Right Column: Open-Source License (LICENSE — GNU GPLv3 + Commercial OEM Licensing) -->
+            <div class="p-3.5 rounded-lg bg-[#090d14] border border-gh-border space-y-2.5 text-[11px] leading-relaxed select-text">
+              <div class="flex items-center justify-between flex-wrap gap-1">
+                <span class="text-[11px] font-extrabold text-gh-green uppercase tracking-wider"># GNU GPL-3.0 LICENSE &amp; COPYRIGHT</span>
+                <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold">Copyright (c) 2026 StructBuild255</span>
+              </div>
+              <div class="space-y-1.5 text-[10.5px] text-gh-muted">
+                <div><strong class="text-gh-green">1. Copyright &amp; GNU GPL-3.0 Licensing:</strong> Copyright (c) 2026 <strong>StructBuild255</strong>. All rights reserved. Licensed under the <strong>GNU General Public License v3.0 (GPL-3.0)</strong>. Separate commercial OEM licensing and integration inquiries: <strong>StructBuild255</strong> (<code class="text-gh-cyan">structbuild255@proton.me</code> • <code class="text-gh-cyan">https://github.com/StructBuild255</code>).</div>
+                <div><strong class="text-gh-cyan">2. User Cartridge Data Ownership:</strong> Your <code class="text-gh-cyan">.sqlite</code> Cartridges, process recipes, Process Maps, and HMI Dashboards created using Mech Studio remain your operational data.</div>
+                <div><strong class="text-gh-purple">3. Source Availability &amp; Freedom:</strong> All modifications distributed in binary or source form under the open-source license follow standard GNU GPLv3 terms (see full verbatim <code class="text-gh-green">LICENSE</code>).</div>
+                <div><strong class="text-gh-coral">4. Absolute Disclaimer of Warranty &amp; Industrial Hardware Risk:</strong> Provided <strong>"AS IS"</strong> without warranty of any kind. Never rely solely on software for life-safety or critical equipment limits — always install physical, hardwired Emergency Stops (E-Stops), thermal cutoffs, and mechanical safety interlocks independent of the host computer.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. ARCHITECTURAL BOUNDARIES // WHAT MECH STUDIO WILL NEVER DO -->
+        <div id="settings-never-do-section" class="p-4 rounded-xl bg-[#06090e] border border-red-500/40 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2 border-b border-gh-border pb-2.5">
+            <div>
+              <div class="text-xs font-extrabold text-gh-coral uppercase tracking-wider">⊘ ARCHITECTURAL BOUNDARIES // WHAT MECH STUDIO WILL NEVER DO</div>
+              <div class="text-[11px] text-gh-muted mt-0.5">Explicit architectural non-goals that keep Mech Studio fast, deterministic, self-contained, and immune to enterprise feature creep.</div>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-[9.5px] font-bold text-gh-coral uppercase">Anti-Bloat Guardrails</span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] leading-relaxed select-text">
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-coral">1. No IEC 61131-3 Graphical Ladder Logic (LD), Function Block Diagrams (FBD), or Legacy Structured Text (ST) Compilers</div>
+              <p class="text-[10.5px] text-gh-muted">Mech Studio is a native Dlang/C++17 engineering workshop, not a 1980s relay-ladder emulator. Every control algorithm is written in clean, diffable, human-readable native source code with 1-click PLC timers (<code class="text-gh-cyan">ton</code>, <code class="text-gh-cyan">tof</code>, <code class="text-gh-cyan">risingEdge</code>) rather than proprietary graphical ladder rungs.</p>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-amber">2. No Core CNC G-Code Interpreter or 6-DOF Robot Inverse Kinematics Solver</div>
+              <p class="text-[10.5px] text-gh-muted">Mech Studio orchestrates cells, machines, thermal/fluid loops, and fleet telemetry. Sub-microsecond step/direction motion interpolation and multi-axis CNC lookahead belong on dedicated real-time motion controllers (LinuxCNC, GRBL, Klipper, or servo drives) commanded by Mech Studio over serial, CAN, or Ethernet.</p>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-cyan">3. No Universal EtherCAT Master ESI XML Parser or Proprietary Fieldbus Stack</div>
+              <p class="text-[10.5px] text-gh-muted">We will never bloat the core binary with a multi-megabyte XML slave-description compiler or vendor-locked fieldbus configurator. Deterministic I/O is handled through direct Linux kernel interfaces (<code class="text-gh-cyan">/dev/gpiochip*</code>, SocketCAN, RS-485/Modbus, I2C/SPI) or clean C ABI (<code class="text-gh-cyan">.so</code>) HAL cartridges.</p>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1">
+              <div class="font-extrabold text-gh-purple">4. No Heavyweight OPC-UA XML/SOAP Enterprise Middleware</div>
+              <p class="text-[10.5px] text-gh-muted">Mech Studio communicates via zero-boilerplate JSON REST RPC, lock-free <code class="text-gh-cyan">/dev/shm/mech_gvl</code> shared memory, SQLite WAL, and MariaDB/PostgreSQL connectors—never multi-layer SOAP/XML certificate enterprise hierarchies.</p>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#090d14] border border-gh-border space-y-1 md:col-span-2">
+              <div class="font-extrabold text-gh-green">5. No Native Windows Runtime Port</div>
+              <p class="text-[10.5px] text-gh-muted">The Mech Studio runtime is unapologetically built around Linux kernel primitives (<code class="text-gh-cyan">/dev/shm</code> POSIX tmpfs, <code class="text-gh-cyan">SCHED_FIFO</code> real-time threads, <code class="text-gh-cyan">termios</code>, <code class="text-gh-cyan">SocketCAN</code>, and <code class="text-gh-cyan">gpiochip</code> ioctls). Windows laptops are first-class browser clients for the Web IDE, while the control engine runs strictly on deterministic Linux appliances.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 bg-[#06090e] border-t border-gh-border flex items-center justify-between">
+        <div class="text-[10.5px] text-gh-muted">
+          Studio right-hand <code class="text-gh-amber">EQUIPMENT HAL CALLS</code> and <code class="text-gh-cyan">Hardware Matrix</code> automatically adapt to the initialized hardware board.
+        </div>
+        <button @click="applianceSettingsModalOpen = false"
+          class="px-4 py-1.5 rounded-lg bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text font-bold text-xs">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERMANENT TOP INDUSTRIAL APPLIANCE BAR (PERSISTENT ACROSS ALL TABS) -->
+  <header id="mech-main-top-header" x-show="popoutMode !== 'block'" x-cloak style="z-index: 70;" class="relative z-[70] bg-[#04070b] border-b border-gh-border px-3.5 h-12 flex items-center justify-between shrink-0 gap-3">
+    <!-- FAR LEFT: MECH STUDIO BRAND + ⊞ ALL MODULES LAUNCHER + ⛓ PROCESS MAPPER -->
+    <div class="flex items-center space-x-2.5 shrink-0">
+      <!-- Brand Badge -->
+      <div id="brand-logo-home" @click="switchTab('home')" class="flex items-center space-x-2 cursor-pointer group shrink-0" title="Mech Studio Industrial Control Plane (Click for All Modules)">
+        <svg class="w-6 h-6 shrink-0" viewBox="0 0 36 36" fill="none">
+          <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="#06090e" :stroke="state.cyclic_enabled ? '#3fb950' : '#58a6ff'" stroke-width="2.2"/>
+          <path d="M10.5,24.5 L10.5,12.5 L18,19.5 L25.5,12.5 L25.5,24.5" stroke="#e6edf3" stroke-width="2.6" stroke-linecap="square"/>
+          <circle cx="18" cy="11" r="2.5" :fill="state.cyclic_enabled ? '#3fb950' : '#79c0ff'"/>
+        </svg>
+        <div class="leading-none">
+          <span class="font-mono font-bold text-[11px] tracking-wider text-white group-hover:text-gh-cyan transition block">MECH STUDIO</span>
+          <span class="font-mono text-[8px] text-gh-muted tracking-widest uppercase block mt-0.5">Control Plane</span>
+        </div>
+      </div>
+
+      <div class="h-4 w-[1px] bg-gh-border"></div>
+
+      <!-- ⊞ All Modules Launcher Button -->
+      <button id="btn-all-modules" @click="switchTab('home')"
+        :class="activeTab==='home' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold shadow-[0_0_12px_rgba(88,166,255,0.2)]' : 'bg-[#0b1017] border-gh-steel text-gh-text hover:border-gh-cyan hover:text-gh-cyan font-semibold'"
+        class="h-8 px-2.5 rounded-lg border font-mono text-[11px] flex items-center space-x-1.5 transition shrink-0"
+        title="Open Lylat-Style All Modules Appliance Grid">
+        <span class="text-gh-cyan text-xs leading-none">⊞</span>
+        <span>All Modules</span>
+      </button>
+
+      <!-- ⛓ Process Mapper Quick-Launch Button -->
+      <button id="btn-nav-process-mapper" @click="switchTab('process')"
+        :class="activeTab==='process' ? 'bg-purple-500/20 border-gh-purple text-gh-purple font-bold shadow-[0_0_12px_rgba(210,168,255,0.2)]' : 'bg-[#0b1017] border-gh-steel text-gh-text hover:border-gh-purple hover:text-gh-purple font-semibold'"
+        class="h-8 px-2.5 rounded-lg border font-mono text-[11px] flex items-center space-x-1.5 transition shrink-0"
+        title="Open Visual Process Mapper (Multi-Station Bucket-Brigade Orchestrator)">
+        <span class="text-gh-purple text-xs leading-none">⛓</span>
+        <span>Process Mapper</span>
+      </button>
+    </div>
+
+    <!-- CENTER: SEARCH MODULES, BLOCKS, GLOBALS (Ctrl+K) — LOCKED WIDTH, NEVER COLLAPSES -->
+    <div class="flex-1 max-w-md min-w-[220px] mx-2">
+      <button id="btn-cmd-palette" @click="openCmdPalette()"
+        class="w-full h-8 px-3 rounded-lg bg-[#090d14] hover:bg-[#0d131d] border border-gh-steel/80 hover:border-gh-cyan flex items-center justify-between text-[11px] font-mono text-gh-muted hover:text-gh-text transition"
+        title="Quick-Jump Command Palette (Ctrl+K)">
+        <span class="flex items-center space-x-2 truncate">
+          <svg class="w-3.5 h-3.5 text-gh-cyan shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="truncate">Search modules, blocks, globals... (Ctrl+K)</span>
+        </span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-cyan font-bold shrink-0 ml-2">Ctrl+K</span>
+      </button>
+    </div>
+
+    <!-- RIGHT: CPU • TEMP PILL, HAL BADGE, PLC: RUNNING TOGGLE, GIT UPDATE, ⚙ SETTINGS & USER BADGE -->
+    <div class="relative flex items-center space-x-1.5 font-mono text-xs shrink-0">
+      <!-- Compact Hardware Health Badge (CPU % • Temp °C) -->
+      <button @click="openApplianceModuleById('mod_dio')"
+        class="h-8 px-2 rounded-lg bg-[#0b1017] border border-gh-border hover:border-gh-steel hidden lg:flex items-center space-x-1.5 text-[10.5px] text-gh-muted transition"
+        title="Host CPU Load &amp; Core Thermal (Click to open Digital I/O &amp; Relays)">
+        <span class="w-1.5 h-1.5 rounded-full" :class="((state.host_btop && state.host_btop.temp_c) || 40) > 75 ? 'bg-gh-coral shadow-[0_0_6px_#ff7b72]' : 'bg-gh-amber'"></span>
+        <span class="text-gh-cyan font-bold" x-text="`CPU ${Math.round((state.host_btop && state.host_btop.cpu_pct) || 0)}%`"></span>
+        <span class="text-gh-border">•</span>
+        <span :class="((state.host_btop && state.host_btop.temp_c) || 40) > 75 ? 'text-gh-coral font-bold' : 'text-gh-amber font-bold'" x-text="`${Math.round((state.host_btop && state.host_btop.temp_c) || 40)}°C`"></span>
+      </button>
+
+      <!-- Global Active Hardware Profile Badge (Click to open Appliance Hardware Settings) -->
+      <button id="navbar-hal-profile-badge" type="button"
+        @click="openApplianceSettingsModal()"
+        onclick="if(window.openApplianceSettingsModal) window.openApplianceSettingsModal()"
+        :class="isHalInitialized() ? 'border-gh-steel hover:border-gh-amber' : 'border-red-500/40 hover:border-gh-coral'"
+        class="h-8 px-2.5 rounded-lg bg-[#0b1017] border flex items-center space-x-1.5 text-[10.5px] transition shrink-0"
+        title="Active Global Appliance Hardware Profile — Click to open Hardware Board Manager &amp; System Settings">
+        <span class="text-gh-muted font-bold">HAL:</span>
+        <span class="font-extrabold" :class="isHalInitialized() ? 'text-gh-amber' : 'text-gh-coral'" x-text="activeHalNavbarBadgeText()"></span>
+        <span class="text-gh-cyan text-[10px]">⚙</span>
+      </button>
+
+      <!-- PLC: RUNNING / PAUSED / SAFE MODE Status Toggle -->
+      <button @click="apiPost('/api/scheduler/toggle', {})"
+        :class="state.safe_mode ? 'bg-red-500/15 border-red-500/45 text-gh-coral hover:bg-red-500/25' : (state.cyclic_enabled ? 'bg-emerald-500/10 border-emerald-500/35 text-gh-green hover:bg-emerald-500/20' : 'bg-amber-500/10 border-amber-500/35 text-gh-amber hover:bg-amber-500/20')"
+        class="h-8 px-2.5 rounded-lg border flex items-center space-x-1.5 transition"
+        title="Toggle Cyclic PLC Scheduler">
+        <span class="w-2 h-2 rounded-full" :class="state.safe_mode ? 'bg-gh-coral shadow-[0_0_6px_#ff7b72] animate-pulse' : (state.cyclic_enabled ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-gh-amber shadow-[0_0_6px_#d29922]')"></span>
+        <span class="text-[10.5px] font-bold" x-text="state.safe_mode ? 'PLC: SAFE MODE' : (state.cyclic_enabled ? 'PLC: RUNNING' : 'PLC: PAUSED')"></span>
+      </button>
+
+      <!-- Live TwinCAT-Style Forced Variables Indicator Badge -->
+      <div id="navbar-forced-globals-badge" x-show="typeof forcedGlobalsCount === 'function' && forcedGlobalsCount() > 0" x-cloak
+        class="inline-flex items-center rounded-lg bg-amber-500/20 border border-gh-amber overflow-hidden h-8 text-[10.5px] font-mono shadow-[0_0_10px_rgba(245,158,11,0.25)] shrink-0">
+        <button type="button" @click="switchTab('gvl'); gvlSubView='vars'"
+          class="h-full px-2.5 flex items-center space-x-1 text-gh-amber hover:bg-amber-500/20 font-extrabold transition"
+          title="Active Forced Global Variables — Click to inspect in Globals &amp; Watchers">
+          <span class="animate-pulse">⚠</span>
+          <span x-text="`${forcedGlobalsCount()} FORCED`"></span>
+        </button>
+        <button x-show="canOperate()" type="button" @click="unforceAllGlobals()"
+          class="h-full px-2 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-[9.5px] uppercase tracking-wider transition"
+          title="One-Click Release All Variable Forces">
+          Unforce All
+        </button>
+      </div>
+
+      <!-- Compact Git Commit Badge (<git_branch> @ <git_hash>) + 1-Click ⟳ Update Button -->
+      <div id="navbar-git-update-group" class="hidden sm:inline-flex items-center rounded-lg bg-[#0b1017] border border-gh-steel overflow-hidden h-8 text-[10.5px] font-mono shrink-0">
+        <button type="button" @click="openSystemUpdateModal()"
+          class="h-full px-2 flex items-center space-x-1 text-gh-muted hover:text-gh-text border-r border-gh-border/80 transition"
+          title="Active Git Branch &amp; Commit Hash (Click to inspect or configure Git remote)">
+          <span class="text-gh-purple font-bold" x-text="state.git_branch || (state.system_diag && state.system_diag.git_branch) || 'main'"></span>
+          <span class="text-gh-muted">@</span>
+          <span class="text-gh-cyan font-bold" x-text="state.git_hash || (state.system_diag && state.system_diag.git_hash) || 'HEAD'"></span>
+        </button>
+        <button id="btn-navbar-update" type="button" @click="openSystemUpdateModal()"
+          :class="sysUpdateInfo && sysUpdateInfo.behind_count > 0 ? 'bg-emerald-500/20 text-gh-green font-extrabold' : 'bg-[#09121d] text-gh-cyan hover:bg-blue-500/20 font-bold'"
+          class="h-full px-2.5 flex items-center space-x-1 transition"
+          title="Check for Upstream Updates &amp; 1-Click Rebuild/Restart">
+          <span :class="sysUpdateChecking || sysUpdateBusy ? 'animate-spin inline-block' : ''">⟳</span>
+          <span>Update</span>
+          <span x-show="sysUpdateInfo && sysUpdateInfo.behind_count > 0"
+            class="ml-0.5 px-1 py-0.2 rounded bg-emerald-500 text-black text-[9px] font-extrabold"
+            x-text="`+${sysUpdateInfo.behind_count}`"></span>
+        </button>
+      </div>
+
+      <!-- Dedicated Top-Right ⚙ Appliance Settings & Hardware Board Manager Button -->
+      <button id="btn-top-settings-gear" type="button"
+        @click="openApplianceSettingsModal()"
+        onclick="if(window.openApplianceSettingsModal) window.openApplianceSettingsModal()"
+        :class="applianceSettingsModalOpen ? 'bg-amber-500/20 border-gh-amber text-gh-amber' : 'bg-[#0b1017] border-gh-steel text-gh-cyan hover:border-gh-amber hover:text-gh-amber'"
+        class="h-8 px-2.5 rounded-lg border flex items-center space-x-1.5 text-xs font-bold transition shadow-sm shrink-0"
+        title="Appliance Settings, Hardware Board Manager (hal_build/*.d) &amp; System Declaration / License">
+        <span class="text-sm leading-none">⚙</span>
+        <span class="hidden xl:inline text-[10.5px]">Settings</span>
+      </button>
+
+      <!-- User & ADMIN System Dropdown Menu Badge -->
+      <button id="btn-admin-dropdown" type="button"
+        @click="toggleSettingsMenu()"
+        onclick="if(window.toggleSettingsMenu) window.toggleSettingsMenu()"
+        class="h-8 px-2.5 rounded-lg border border-gh-steel bg-[#0b1017] hover:border-gh-cyan flex items-center space-x-1.5 text-gh-text transition shadow-sm"
+        title="ADMIN System Menu, Live Node Diagnostics, Architecture Intentions &amp; System Updater">
+        <span class="w-2 h-2 rounded-full bg-gh-cyan"></span>
+        <span class="text-gh-text font-bold text-[10.5px] uppercase" x-text="(currentUser && currentUser.username) ? currentUser.username : 'admin'"></span>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber font-extrabold uppercase tracking-wider"
+          x-text="(currentUser && currentUser.role) ? currentUser.role : 'ADMIN'"></span>
+        <svg class="w-3.5 h-3.5 text-gh-cyan" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+
+      <div id="top-right-settings-dropdown" x-show="sysMenuOpen" x-cloak @click.outside="sysMenuOpen = false"
+        style="z-index: 9999;"
+        class="absolute right-0 top-10 w-80 bg-[#0b1017] border-2 border-gh-steel rounded-xl shadow-2xl z-[9999] divide-y divide-gh-border text-[11px] overflow-hidden">
+        <!-- 1. Live Node Diagnostics Header Card -->
+        <div class="p-3 bg-[#05080d] space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-gh-cyan">LIVE NODE DIAGNOSTICS</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold"
+              x-text="(state.system_diag && state.system_diag.flash_wear_guard) || 'SD WEAR GUARD: ON'"></span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+            <div class="px-2 py-1 rounded bg-[#0b1017] border border-gh-border/70 flex justify-between">
+              <span class="text-gh-muted">Host:</span>
+              <span class="font-bold text-white truncate ml-1" x-text="(state.system_diag && state.system_diag.hostname) || 'mech-plc'"></span>
+            </div>
+            <div class="px-2 py-1 rounded bg-[#0b1017] border border-gh-border/70 flex justify-between">
+              <span class="text-gh-muted">ABI:</span>
+              <span class="font-bold text-gh-purple truncate ml-1" x-text="(state.system_diag && state.system_diag.abi_tag) || 'x86_64_glibc'"></span>
+            </div>
+            <div class="px-2 py-1 rounded bg-[#0b1017] border border-gh-border/70 flex justify-between">
+              <span class="text-gh-muted">HAL:</span>
+              <span class="font-bold text-gh-cyan truncate ml-1" x-text="activeHalProfileId()"></span>
+            </div>
+            <div class="px-2 py-1 rounded bg-[#0b1017] border border-gh-border/70 flex justify-between">
+              <span class="text-gh-muted">RSS / FDs:</span>
+              <span class="font-bold text-gh-amber ml-1" x-text="`${state.process_rss_mb || 14.2}MB • ${(state.system_diag && state.system_diag.open_fds) || 12} FD`"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Hardware Board Manager, Architecture Intentions & System Updater -->
+        <div class="py-1 bg-[#090d14]">
+          <button id="menu-appliance-hal-settings" @click="sysMenuOpen=false; openApplianceSettingsModal()"
+            class="w-full px-3 py-2 text-left flex items-center justify-between text-gh-amber hover:bg-white/[0.05] font-bold transition">
+            <span>⚙ HARDWARE BOARD MANAGER</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded border"
+              :class="isHalInitialized() ? 'bg-amber-500/15 border-amber-500/30 text-gh-amber' : 'bg-red-500/15 border-red-500/30 text-gh-coral'"
+              x-text="activeHalNavbarBadgeText()"></span>
+          </button>
+          <button id="menu-arch-intentions" @click="openArchIntentionsModal(); sysMenuOpen=false"
+            class="w-full px-3 py-2 text-left flex items-center justify-between text-gh-cyan hover:bg-white/[0.05] font-bold transition">
+            <span>◈ ARCHITECTURE &amp; INTENTIONS</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-gh-cyan">SPECS</span>
+          </button>
+          <button id="menu-system-update" x-show="canEdit()" @click="sysMenuOpen=false; openSystemUpdateModal()"
+            class="w-full px-3 py-2 text-left flex items-center justify-between text-gh-green hover:bg-white/[0.05] font-bold transition">
+            <span>⟳ SYSTEM UPDATE (GIT + LDC2)</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-gh-green" x-text="`${state.git_branch || 'main'}@${state.git_hash || 'HEAD'}`"></span>
+          </button>
+        </div>
+
+        <!-- 3. Quick Appliance Access (Cartridge Backup, Host Terminal, Users & Access, Safe-State) -->
+        <div class="py-1">
+          <div class="px-3 py-1 text-[9px] font-extrabold uppercase tracking-wider text-gh-muted">QUICK APPLIANCE ACCESS</div>
+          <button @click="openApplianceModuleById('mod_cart'); sysMenuOpen=false"
+            class="w-full px-3 py-1.5 text-left flex justify-between text-gh-text hover:bg-white/[0.04] font-semibold">
+            <span>Cartridge Backup</span>
+            <span class="text-[10px] text-gh-amber font-bold">[ .SQLITE / JSON ]</span>
+          </button>
+          <button @click="openApplianceModuleById('mod_term'); sysMenuOpen=false"
+            class="w-full px-3 py-1.5 text-left flex justify-between text-gh-text hover:bg-white/[0.04] font-semibold">
+            <span>Host Terminal</span>
+            <span class="text-[10px] text-gh-cyan font-bold">[ SHELL ]</span>
+          </button>
+          <button @click="openApplianceModuleById('mod_rbac'); sysMenuOpen=false"
+            class="w-full px-3 py-1.5 text-left flex justify-between text-gh-text hover:bg-white/[0.04] font-semibold">
+            <span>Users &amp; Access</span>
+            <span class="text-[10px] text-gh-purple font-bold">[ RBAC / KEYS ]</span>
+          </button>
+          <button @click="sysMenuOpen=false; forceAllOutputsSafeState()"
+            class="w-full px-3 py-2 text-left flex justify-between text-gh-coral hover:bg-red-500/10 font-extrabold transition">
+            <span>⚠ SAFE-STATE ALL OUTPUTS NOW</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-gh-coral">ZERO DO/AO</span>
+          </button>
+        </div>
+
+        <!-- 4. Declaration, License & Engine Session Controls -->
+        <div class="py-1">
+          <button @click="openCharter(); sysMenuOpen=false" class="w-full px-3 py-1.5 text-left flex justify-between text-gh-amber hover:bg-white/[0.04] font-bold"><span>Studio Charter &amp; Declaration</span><span class="text-[10px] text-gh-amber">[ MISSION ]</span></button>
+          <button @click="openLicense(); sysMenuOpen=false" class="w-full px-3 py-1.5 text-left flex justify-between text-gh-green hover:bg-white/[0.04] font-bold"><span>License &amp; Terms</span><span class="text-[10px] text-gh-green">[ GPLv3 ]</span></button>
+          <button x-show="canEdit()" @click="sysMenuOpen=false; warmRestartEngine()" class="w-full px-3 py-1.5 text-left flex justify-between text-gh-text hover:bg-white/[0.04]"><span>Warm Engine Restart</span><span class="text-[10px] text-gh-muted">[ SYNC I/O ]</span></button>
+          <button @click="sysMenuOpen=false; logout()" class="w-full px-3 py-1.5 text-left flex justify-between text-gh-muted hover:text-gh-text hover:bg-white/[0.04]"><span>Lock Console</span><span class="text-[10px] text-gh-muted">[ LOGOUT ]</span></button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- SECONDARY MODULE CONTEXT BAR (ACTIVE MODULE BREADCRUMB, SIBLING TABS, POP-OUT & LIVE GVL DRAWER) -->
+  <div id="mech-module-context-bar" x-show="activeTab !== 'home' && popoutMode !== 'block' && popoutMode !== 'device'" x-cloak
+    class="bg-[#070b11] border-b border-gh-border px-3.5 h-9 flex items-center justify-between shrink-0 gap-3 font-mono text-xs overflow-x-auto">
+    <div class="flex items-center space-x-2 min-w-0 shrink-0">
+      <button type="button" @click="switchTab('home')" class="text-[10.5px] text-gh-muted hover:text-gh-cyan font-bold transition shrink-0">⊞ All Modules</button>
+      <span class="text-gh-muted font-bold">/</span>
+      <span id="header-active-module-breadcrumb" class="font-bold text-gh-cyan truncate shrink-0" x-text="activeModuleTitle()"></span>
+      <div id="header-sibling-pills" class="flex items-center space-x-1 ml-2 pl-2 border-l border-gh-border/70">
+        <template x-for="sib in currentContainerSiblings()" :key="sib.key">
+          <button @click="openSiblingModule(sib)"
+            :class="isSiblingActive(sib) ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold' : 'bg-[#090d14] border-gh-border/70 text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+            class="h-6 px-2.5 rounded-md border text-[10px] font-mono transition whitespace-nowrap"
+            :title="`Switch to ${sib.label}`"
+            x-text="sib.label"></button>
+        </template>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-1.5 shrink-0">
+      <button id="btn-header-popout" @click="popOutCurrentView()"
+        class="h-6 px-2.5 rounded-md bg-[#0b1017] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold text-[10px] flex items-center space-x-1 transition shrink-0"
+        title="Pop out current module into a standalone window">
+        <span>↗</span>
+        <span>Pop Out</span>
+      </button>
+
+      <button id="btn-right-drawer-toggle" x-show="!['home', 'gvl'].includes(activeTab)" @click="toggleRightDrawer()"
+        :class="rightDrawerOpen ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+        class="h-6 px-2.5 rounded-md border text-[10px] flex items-center space-x-1 transition shrink-0"
+        title="Toggle Slide-Over Live GVL / Widget Palette Drawer">
+        <span x-text="activeTab==='hmi' ? (rightDrawerOpen ? 'Widgets [⇥]' : 'Widgets [⇤]') : (rightDrawerOpen ? 'Live GVL [⇥]' : 'Live GVL [⇤]')"></span>
+      </button>
+    </div>
+  </div>

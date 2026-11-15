@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en" class="dark" style="background-color: #090c10; color: #e6edf3;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MECH STUDIO // CONTROL PLANE</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpolygon points='18,2 32,10 32,26 18,34 4,26 4,10' fill='%230d1117' stroke='%2358a6ff' stroke-width='2.5'/%3E%3Cpath d='M10,24 L10,12 L18,19 L26,12 L26,24' fill='none' stroke='%2379c0ff' stroke-width='3' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='11' r='2.5' fill='%233fb950'/%3E%3C/svg%3E">
+<script>window.__MECH_BOOT_COMMIT = "{{GIT_HASH}}";</script>
+<script src="/ui/vendor/tailwindcss.js?v={{GIT_HASH}}"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          gh: {
+            canvas: '#06090e', inset: '#04070b', panel: '#0b1017', elevated: '#111823',
+            border: '#1b2432', steel: '#263244', muted: '#7d8998', text: '#e6edf3',
+            accent: '#58a6ff', coral: '#ff7b72', purple: '#d2a8ff', cyan: '#79c0ff',
+            string: '#a5d6ff', green: '#3fb950', amber: '#d29922'
+          }
+        },
+        fontFamily: {
+          mono: ['"JetBrains Mono"', '"Fira Code"', 'Consolas', 'monospace'],
+          sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif']
+        }
+      }
+    }
+  }
+</script>
+<link rel="stylesheet" href="/ui/vendor/codemirror.min.css?v={{GIT_HASH}}">
+<script src="/ui/vendor/codemirror.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/clike.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/javascript.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/xml.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/css.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/htmlmixed.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/shell.min.js?v={{GIT_HASH}}"></script>
+<script src="/ui/vendor/sql.min.js?v={{GIT_HASH}}"></script>
+<link rel="stylesheet" href="/ui/style.css?v={{GIT_HASH}}">
+<style>
+  :root, html, body, select, input, textarea { color-scheme: dark; }
+  html, body { background-color: #090c10; color: #e6edf3; }
+  select { background-color: #0d131a; color: #e2e8f0; }
+  select option, select optgroup { background-color: #0d131a !important; color: #e2e8f0 !important; }
+  [x-cloak] { display: none !important; }
+</style>
+<script src="/ui/catalogs.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_core.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_auth_api.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_studio.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_gvl.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_tasks.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_devices.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_gps.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_ai.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_hal.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_control.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_process.js?v={{GIT_HASH}}"></script>
+<script src="/ui/modules/mod_hmi.js?v={{GIT_HASH}}"></script>
+<script src="/ui/app.js?v={{GIT_HASH}}"></script>
+<script defer src="/ui/vendor/alpine.min.js?v={{GIT_HASH}}"></script>
+</head>
+<body x-data="mechStudio" x-cloak style="background-color: #090c10; color: #e6edf3;" class="bg-gh-inset text-gh-text font-sans h-screen flex flex-col overflow-hidden select-none">
+
+  <div x-show="!currentUser" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono">
+    <div class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-5">
+      <div class="flex items-center justify-between border-b border-gh-border pb-4">
+        <div class="flex items-center space-x-3.5">
+          <svg class="w-11 h-11 shrink-0" viewBox="0 0 36 36" fill="none">
+            <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="#0d1117" stroke="#58a6ff" stroke-width="2"/>
+            <path d="M10.5,24.5 L10.5,12.5 L18,19.5 L25.5,12.5 L25.5,24.5" stroke="#79c0ff" stroke-width="2.6" stroke-linecap="square"/>
+            <circle cx="18" cy="11" r="2.3" fill="#3fb950"/>
+          </svg>
+          <div>
+            <div class="font-bold text-sm tracking-wider text-gh-text">MECH STUDIO</div>
+            <div class="text-[10px] text-gh-cyan tracking-widest uppercase">Industrial Control Plane</div>
+          </div>
+        </div>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-gh-canvas border border-gh-border text-gh-cyan">PBKDF2-SHA256</span>
+      </div>
+      <div x-show="loginForm.error" class="p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-gh-coral text-xs font-bold" x-text="loginForm.error"></div>
+      <div class="space-y-3 text-xs">
+        <div><label class="lbl">Username</label><input x-model="loginForm.username" @keydown.enter="login()" type="text" class="inp font-bold text-gh-cyan"></div>
+        <div><label class="lbl">Password</label><input x-model="loginForm.password" @keydown.enter="login()" type="password" class="inp font-bold"></div>
+      </div>
+      <div class="flex items-center justify-between pt-2">
+        <div class="text-[10px] text-gh-muted">Initial Admin (<code class="text-gh-purple">admin</code>): see <code class="text-gh-cyan">&lt;data_dir&gt;/.initial_admin_credentials</code></div>
+        <button @click="login()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow">Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <div x-show="charterModal" x-cloak @keydown.escape.window="charterModal=false" style="z-index: 10005;" class="fixed inset-0 z-[10005] bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-sans">
+    <div class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-4xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[86vh]">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0 font-mono">
+        <span class="font-bold text-gh-amber text-sm uppercase">STUDIO CHARTER // MISSION, FAITH &amp; STEWARDSHIP</span>
+        <button @click="charterModal=false" class="px-4 py-1.5 rounded-lg bg-gh-canvas border border-gh-border text-xs font-bold">Close [ESC]</button>
+      </div>
+      <div class="p-6 rounded-xl bg-gh-inset border border-gh-border select-text overflow-y-auto flex-1" x-html="formatCharterHtml(charterText)"></div>
+    </div>
+  </div>
+
+  <div x-show="licenseModal" x-cloak @keydown.escape.window="licenseModal=false" style="z-index: 10005;" class="fixed inset-0 z-[10005] bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-sans">
+    <div class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-4xl p-6 space-y-4 shadow-2xl flex flex-col max-h-[86vh]">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0 font-mono">
+        <span class="font-bold text-gh-green text-sm uppercase">GNU GPLv3 LICENSE // COPYRIGHT &amp; TERMS</span>
+        <button @click="licenseModal=false" class="px-4 py-1.5 rounded-lg bg-gh-canvas border border-gh-border text-xs font-bold">Close [ESC]</button>
+      </div>
+      <div class="px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-mono text-gh-green shrink-0 select-text">
+        Copyright (c) 2026 StructBuild255. All rights reserved. Licensed under the GNU General Public License v3.0 (GPL-3.0). Separate commercial OEM licensing and integration inquiries: StructBuild255 &lt;structbuild255@proton.me&gt; • https://github.com/StructBuild255
+      </div>
+      <div class="p-6 rounded-xl bg-gh-inset border border-gh-border select-text overflow-y-auto flex-1" x-html="formatCharterHtml(licenseText)"></div>
+    </div>
+  </div>
+
+  <div x-show="aiManifestModal" x-cloak style="z-index: 10005;" class="fixed inset-0 z-[10005] bg-black/75 flex items-center justify-center p-6 font-mono">
+    <div class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-3xl p-5 space-y-3 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-gh-border pb-2">
+        <span class="font-bold text-gh-cyan text-sm">AI CARTRIDGE CONTEXT MANIFEST</span>
+        <div class="space-x-2">
+          <button @click="copyManifest()" class="px-3 py-1 rounded bg-emerald-600 text-white text-xs font-bold">Copy</button>
+          <button @click="aiManifestModal=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border text-xs">Close</button>
+        </div>
+      </div>
+      <textarea x-model="aiManifestText" rows="18" readonly class="inp text-xs select-text"></textarea>
+    </div>
+  </div>
+  {{VIEW:header.html}}
+  <main x-cloak class="flex-1 flex overflow-hidden">
+    {{VIEW:sidebar_left.html}}
+    <div id="resizer-left" x-cloak x-show="(!popoutMode || popoutMode==='hmi' || (popoutMode==='module' && ['tasks','hmi'].includes(activeTab))) && !(['home','studio','gvl','control','process','portal','devices','databases','gps','ai','hal'].includes(activeTab) || (activeTab==='terminal' && termSubView!=='shell'))" class="resizer-v"></div>
+    <section id="pane-center" class="flex-1 bg-gh-canvas flex flex-col overflow-hidden min-w-[380px] font-mono text-xs">
+      {{VIEW:tab_home.html}}
+      {{VIEW:tab_studio.html}}
+      {{VIEW:tab_gvl.html}}
+      {{VIEW:tab_control.html}}
+      {{VIEW:tab_process.html}}
+      {{VIEW:tab_tasks.html}}
+      {{VIEW:tab_devices.html}}
+      {{VIEW:tab_gps.html}}
+      {{VIEW:tab_ai.html}}
+      {{VIEW:tab_hal.html}}
+      {{VIEW:tab_hmi.html}}
+      {{VIEW:tab_terminal.html}}
+      {{VIEW:tab_portal.html}}
+    </section>
+    <div id="resizer-right" x-cloak x-show="rightDrawerOpen && !['home', 'gvl', 'control', 'process', 'devices', 'databases', 'gps', 'portal'].includes(activeTab) && popoutMode !== 'block'" class="resizer-v"></div>
+    {{VIEW:sidebar_right.html}}
+  </main>
+
+  <div id="mech-cartridge-modal" x-show="cartModalOpen" @keydown.escape.window="cartModalOpen=false" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-8 font-mono text-xs">
+    <div @click.outside="cartModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-5xl min-h-[75vh] max-h-[92vh] p-7 space-y-5 shadow-2xl flex flex-col overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3.5 shrink-0">
+        <div>
+          <span class="font-bold text-gh-text text-base uppercase">Machine Cartridge &amp; Instance Manager (.sqlite)</span>
+          <div class="text-[11px] text-gh-muted mt-1">ACTIVE: <span class="text-gh-cyan font-bold" x-text="state.cartridge_info ? state.cartridge_info.active_path : ''"></span></div>
+        </div>
+        <button @click="cartModalOpen=false" class="px-4 py-1.5 rounded bg-gh-canvas border border-gh-border font-bold">Close [ESC]</button>
+      </div>
+      <div x-show="cartMsg" class="p-3 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold" x-text="cartMsg"></div>
+      <div class="bg-gh-inset p-3.5 rounded-xl border border-gh-steel flex items-center justify-between flex-wrap gap-3 shrink-0">
+        <div>
+          <div class="text-xs font-bold text-gh-green uppercase tracking-wider">Portable Appliance Snapshot (.mech_cartridge.json)</div>
+          <div class="text-[11px] text-gh-muted mt-0.5">One-click JSON backup &amp; restore of all Globals, Function Blocks, Master Tasks, Watchers, HAL Drivers, I/O Maps &amp; 3-Tab HMI Layout.</div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button @click="exportCartridgeJson()" class="px-3.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">⬇ Export Cartridge (.json)</button>
+          <label x-show="canEdit()" class="px-3.5 py-1.5 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow cursor-pointer transition">
+            ⬆ Import / Restore (.json)
+            <input type="file" accept=".json,.mech_cartridge.json" class="hidden" @change="onImportCartridgeJson($event)">
+          </label>
+          <button x-show="canEdit()" @click="provisionThermostatAppliance()" class="px-3 py-1.5 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber hover:bg-amber-500/25 font-bold text-xs transition" title="Provision / Reset Thermostat Hysteresis Block &amp; 3-Tab Touchscreen HMI">⚡ Provision Thermostat</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-12 gap-4 shrink-0">
+        <div class="col-span-6 bg-gh-inset p-3.5 rounded-xl border border-gh-border space-y-1.5">
+          <label class="lbl text-gh-cyan">1. Cartridge Lookup Directory</label>
+          <div class="flex space-x-2"><input x-model="cartDirInput" class="inp py-1.5 px-3 text-gh-cyan font-bold flex-1"><button @click="saveCartridgeDir()" class="px-3.5 py-1.5 rounded bg-blue-600 text-white font-bold">Set &amp; Scan</button></div>
+        </div>
+        <div class="col-span-6 bg-gh-inset p-3.5 rounded-xl border border-gh-border space-y-1.5">
+          <label class="lbl text-gh-amber">2. Create or Clone Machine Instance (.sqlite)</label>
+          <div class="flex space-x-2">
+            <input id="cart-new-name-inp" x-model="cartNewName" @keydown.enter="createOrCloneCartridge()" placeholder="machine.sqlite" class="inp py-1.5 px-3 text-gh-amber font-bold flex-1">
+            <select x-model="cartNewMode" class="inp py-1.5 px-2 w-32 text-gh-purple font-bold"><option value="clone">Clone Active</option><option value="blank">Blank DB</option></select>
+            <button @click="createOrCloneCartridge()" class="px-4 py-1.5 rounded bg-emerald-600 text-white font-bold">+ Create</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex-1 flex flex-col border border-gh-steel rounded-xl overflow-hidden bg-gh-panel/40">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-gh-panel text-gh-muted text-[10px] uppercase border-b border-gh-border">
+            <tr><th class="py-2.5 px-4">Machine Instance</th><th class="py-2.5 px-3">Contents</th><th class="py-2.5 px-2">Size</th><th class="py-2.5 px-4 text-right">Actions</th></tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/50">
+            <template x-for="c in filteredCartridges()" :key="c.path">
+              <tr :class="c.active ? 'bg-emerald-500/10' : 'hover:bg-gh-elevated/50'">
+                <td class="py-3 px-4"><span class="font-bold text-sm" :class="c.active ? 'text-gh-green' : 'text-gh-cyan'" x-text="c.name"></span><div class="text-[10px] text-gh-muted" x-text="c.path"></div></td>
+                <td class="py-3 px-3 text-gh-purple font-bold text-[11px]" x-text="c.summary || 'Ready'"></td>
+                <td class="py-3 px-2 text-gh-text font-bold" x-text="`${c.size_kb} KB`"></td>
+                <td class="py-3 px-4 text-right space-x-1.5">
+                  <button x-show="!c.active" @click="mountCartridgeFile(c.path)" class="px-3 py-1 rounded bg-emerald-600 text-white font-bold text-[11px]">Load</button>
+                  <a :href="`/api/cartridge/download?path=${encodeURIComponent(c.path)}`" @click.prevent="downloadCartridgeFile(c.path, c.name)" class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border text-gh-cyan font-bold text-[10.5px] inline-block">Download</a>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- GLOBAL SUBSYSTEM FAMILIES MANAGER MODAL (SHARED BY FUNCTION BLOCKS & GLOBALS) -->
+  <div id="mech-manage-families-modal" x-show="studioManageFamiliesModal" @keydown.escape.window="cancelInlineRenameFamily(); studioManageFamiliesModal=false" x-cloak
+    class="fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono text-xs">
+    <div @click.outside="cancelInlineRenameFamily(); studioManageFamiliesModal=false"
+      class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-2xl p-6 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-amber shadow-[0_0_8px_#d29922]"></span>
+          <span class="font-bold text-gh-amber text-sm uppercase tracking-wider">Subsystem Families Manager</span>
+        </div>
+        <button @click="cancelInlineRenameFamily(); studioManageFamiliesModal=false"
+          class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-cyan text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <!-- Top Create / Update Family Form -->
+      <div x-show="canEdit()" class="grid grid-cols-12 gap-3 items-end bg-gh-inset p-3.5 rounded-xl border border-gh-border">
+        <div class="col-span-4">
+          <label class="lbl" x-text="familyForm.original_name ? `Rename '${familyForm.original_name}' To` : 'New Family Name'"></label>
+          <input x-model="familyForm.name" @keydown.enter="saveFamily()" placeholder="e.g. THERMOSTAT" class="inp text-gh-amber uppercase font-bold">
+        </div>
+        <div class="col-span-5">
+          <label class="lbl">Description</label>
+          <input x-model="familyForm.description" @keydown.enter="saveFamily()" placeholder="Subsystem description..." class="inp">
+        </div>
+        <div class="col-span-3 flex space-x-1.5">
+          <button @click="saveFamily()" class="flex-1 py-1.5 px-2.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition"
+            x-text="familyForm.original_name ? 'Rename' : '+ Add / Save'"></button>
+          <button x-show="familyForm.original_name" @click="cancelInlineRenameFamily()"
+            class="py-1.5 px-2 rounded bg-gh-canvas border border-gh-border text-gh-muted hover:text-gh-text font-bold text-xs transition">✕</button>
+        </div>
+      </div>
+
+      <!-- Managed Families List (Blocks + Globals Unified) -->
+      <div class="divide-y divide-gh-border/50 border border-gh-border rounded-xl bg-gh-inset max-h-80 overflow-y-auto">
+        <template x-for="f in managedFamiliesList()" :key="'mgr_fam_' + f.name">
+          <div class="py-2.5 px-3.5 hover:bg-white/[0.02] transition">
+            <!-- Normal Row View -->
+            <div x-show="editingFamilyOrig !== f.name" class="flex justify-between items-center gap-3">
+              <div class="min-w-0 flex-1 flex items-center flex-wrap gap-2">
+                <span class="font-bold text-gh-amber uppercase tracking-wide" x-text="f.name"></span>
+                <span class="px-2 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold"
+                  x-text="`${f.blockCount} block${f.blockCount===1?'':'s'}, ${f.globalCount} global${f.globalCount===1?'':'s'}, ${f.deviceCount||0} device${(f.deviceCount||0)===1?'':'s'}`"></span>
+                <span x-show="f.description" class="text-gh-muted text-[11px] truncate" x-text="f.description"></span>
+              </div>
+              <div x-show="canEdit()" class="flex items-center space-x-2 shrink-0">
+                <button x-show="f.name !== 'GENERAL'" @click="startInlineRenameFamily(f)"
+                  class="px-2.5 py-1 rounded bg-blue-500/10 border border-blue-500/30 hover:bg-blue-500/20 text-gh-cyan text-[11px] font-bold transition">
+                  Rename
+                </button>
+                <button x-show="f.name !== 'GENERAL'" @click="deleteFamily(f.name)"
+                  class="px-2.5 py-1 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral text-[11px] font-bold transition">
+                  Delete
+                </button>
+                <span x-show="f.name === 'GENERAL'" class="text-[10px] text-gh-muted italic px-2">System Default</span>
+              </div>
+            </div>
+
+            <!-- Inline Rename Row View -->
+            <div x-show="editingFamilyOrig === f.name" class="grid grid-cols-12 gap-2 items-center">
+              <div class="col-span-4">
+                <input x-model="editingFamilyName"
+                  @keydown.enter="confirmInlineRenameFamily(f)"
+                  @keydown.escape="cancelInlineRenameFamily()"
+                  placeholder="New family name..."
+                  class="inp py-1 px-2 text-gh-amber uppercase font-bold text-xs">
+              </div>
+              <div class="col-span-5">
+                <input x-model="editingFamilyDesc"
+                  @keydown.enter="confirmInlineRenameFamily(f)"
+                  @keydown.escape="cancelInlineRenameFamily()"
+                  placeholder="Description (optional)..."
+                  class="inp py-1 px-2 text-xs">
+              </div>
+              <div class="col-span-3 flex justify-end space-x-1.5">
+                <button @click="confirmInlineRenameFamily(f)"
+                  class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition">
+                  Save
+                </button>
+                <button @click="cancelInlineRenameFamily()"
+                  class="px-2.5 py-1 rounded bg-gh-canvas border border-gh-border text-gh-muted hover:text-gh-text text-[11px] font-bold transition">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <!-- GLOBAL IN-APP CONFIRMATION MODAL -->
+  <div id="mech-confirm-modal" x-show="confirmModal && confirmModal.open" @keydown.escape.window="if(confirmModal) confirmModal.open=false" x-cloak
+       class="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono text-xs">
+    <div @click.outside="confirmModal.open=false"
+         class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-coral shadow-[0_0_8px_#ff7b72]"></span>
+          <span class="font-bold text-sm uppercase tracking-wider text-gh-text" x-text="(confirmModal && confirmModal.title) || 'Confirm Action'"></span>
+        </div>
+        <button @click="confirmModal.open=false" class="px-2.5 py-1 rounded bg-gh-canvas border border-gh-border text-gh-muted hover:text-gh-text font-bold">ESC</button>
+      </div>
+      <div class="text-xs text-gh-text leading-relaxed py-1" x-text="(confirmModal && confirmModal.message) || ''"></div>
+      <div class="flex justify-end space-x-2.5 pt-2 border-t border-gh-border">
+        <button id="mech-confirm-cancel-btn" @click="confirmModal.open=false"
+          class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text font-bold text-xs transition">
+          Cancel
+        </button>
+        <button id="mech-confirm-ok-btn" @click="runConfirmModal()"
+          class="px-5 py-1.5 rounded bg-red-600 hover:bg-red-500 text-white font-bold text-xs shadow transition"
+          x-text="(confirmModal && confirmModal.confirmText) || 'Confirm'">
+        </button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

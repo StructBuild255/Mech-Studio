@@ -1,0 +1,298 @@
+<!-- COLUMN 1 (LEFT): INSTITUTIONAL EXPLORER & LEFT-STRIPE STATUS CARDS -->
+    <aside id="pane-left" x-cloak x-show="(!popoutMode || popoutMode==='hmi' || (popoutMode==='module' && ['tasks','hmi','terminal'].includes(activeTab))) && !(['home','studio','gvl','control','process','portal','devices','databases','gps','ai','hal'].includes(activeTab) || (activeTab==='terminal' && termSubView!=='shell'))" class="w-[330px] bg-gh-panel flex flex-col overflow-hidden shrink-0">
+      <div class="px-3 py-2 border-b border-gh-border flex items-center justify-between bg-[#080c12]">
+        <span class="text-[10.5px] font-mono font-bold uppercase tracking-wider text-gh-muted" x-text="leftHeaderTitle()"></span>
+        <button x-show="leftNewLabel()"
+          @click="handleLeftNew(); if(activeTab==='tasks') { taskModalOpen = true; $dispatch('open-task-modal'); } if(activeTab==='devices') $dispatch('open-device-modal'); if(activeTab==='ai')$dispatch('open-ai-modal')"
+          class="px-2.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green font-mono text-[11px] font-semibold hover:bg-emerald-500/20 transition"
+          x-text="leftNewLabel()"></button>
+      </div>
+      <div class="p-2 border-b border-gh-border bg-[#070a0f]">
+        <input x-model="filter" type="text" placeholder="Filter items in current view..." class="inp">
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 space-y-2 font-mono text-xs">
+        <!-- 4. Master Tasks Cards -->
+        <template x-if="activeTab==='tasks'">
+          <div class="space-y-1.5">
+            <template x-for="t in state.tasks.filter(x => !filter || x.task_name.toLowerCase().includes(filter.toLowerCase()) || (x.description||'').toLowerCase().includes(filter.toLowerCase()))" :key="t.task_name">
+              <div @click="selectTask(t)"
+                :class="selTask===t.task_name
+                  ? 'border-l-gh-green bg-emerald-500/[0.06] border-gh-steel'
+                  : (t.enabled ? 'border-l-gh-amber bg-gh-canvas/90 border-gh-border hover:border-gh-steel' : 'border-l-transparent bg-gh-canvas/90 border-gh-border hover:border-l-gh-steel')"
+                class="rounded border border-l-[3px] px-2.5 py-2 cursor-pointer transition">
+                <div class="flex justify-between items-center gap-1.5">
+                  <div class="flex items-center space-x-2 min-w-0">
+                    <button x-show="canOperate()" @click.stop="apiPost('/api/task/toggle', {task_name: t.task_name}); if(selTask===t.task_name) taskForm.enabled = !t.enabled"
+                      :title="t.enabled ? 'Task Active — Click to Pause' : 'Task Paused — Click to Play'"
+                      :class="t.enabled ? 'bg-emerald-500/10 border-emerald-500/30 text-gh-green hover:bg-emerald-500/20' : 'bg-[#04070b] border-gh-border text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+                      class="w-5 h-5 rounded border flex items-center justify-center shrink-0 transition">
+                      <template x-if="t.enabled">
+                        <svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                      </template>
+                      <template x-if="!t.enabled">
+                        <svg class="w-2.5 h-2.5 ml-0.5" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+                      </template>
+                    </button>
+                    <span class="font-bold text-gh-cyan truncate" x-text="t.task_name"></span>
+                  </div>
+
+                  <div class="flex items-center space-x-1 shrink-0">
+                    <span :class="(t.status==='TRIPPED' || !t.enabled || t.display_unit==='off') ? 'bg-red-500/15 text-gh-coral border-red-500/30' : 'bg-amber-500/10 text-gh-amber border-amber-500/30'" class="text-[9.5px] px-1.5 py-0.5 rounded border font-bold" x-text="t.status==='TRIPPED' ? 'TRIPPED' : formatSchedule(t)"></span>
+                    <button @click.stop="selectTask(t); taskModalOpen = true; $dispatch('open-task-modal')"
+                      :title="t.description ? `Description: ${t.description}` : 'Open Master Task Inspector'"
+                      :class="t.description ? 'text-gh-cyan border-gh-steel hover:border-gh-cyan bg-[#04070b]' : 'text-gh-muted border-gh-border hover:border-gh-steel bg-[#04070b]/60'"
+                      class="inline-flex items-center justify-center w-5 h-5 rounded border transition">
+                      <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div x-show="t.description" class="text-[9.5px] text-gh-muted mt-1 truncate" x-text="t.description"></div>
+
+                <div class="flex flex-wrap items-center gap-1 mt-1.5 text-[9px] font-bold">
+                  <span :class="(t.thread_state==='FAULT') ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : (t.enabled ? 'bg-emerald-500/10 border-emerald-500/30 text-gh-green' : 'bg-[#04070b] border-gh-border text-gh-muted')"
+                    class="px-1.5 py-0.2 rounded border"
+                    x-text="`Thread: ${t.thread_state || (t.enabled ? 'RUNNING' : 'IDLE')}`"></span>
+                  <span class="px-1.5 py-0.2 rounded bg-cyan-500/10 border border-cyan-500/30 text-gh-cyan"
+                    x-text="formatTaskCoreBadge(t)"></span>
+                  <span x-show="taskOwnedFamiliesList(t).length > 0"
+                    class="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/35 text-gh-amber truncate max-w-[140px]"
+                    x-text="`Owned: [${taskOwnedFamiliesList(t).join(', ')}]`"></span>
+                </div>
+
+                <div class="flex justify-between text-[9.5px] text-gh-green mt-1.5 pt-1 border-t border-gh-border/60">
+                  <span x-text="`Cycles: #${t.cycle_count} (${t.last_cycle_ms} ms)`"></span>
+                  <span class="text-gh-muted" x-text="`Faults: ${t.consec_faults || 0}/${t.max_consec_faults || 3} • Exceeds: ${t.exceed_count ?? t.overrun_count ?? 0}`"></span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <!-- 6B. HMI Builder Left Screen Tabs & Widget Explorer -->
+        <template x-if="activeTab==='hmi'">
+          <div class="space-y-3">
+            <!-- Prominent Active Screen / Tab Name Editor -->
+            <div class="p-2.5 rounded bg-[#04070b] border border-gh-blue/40 space-y-2 shadow-inner">
+              <div class="flex justify-between items-center">
+                <span class="text-[9.5px] font-bold text-gh-cyan uppercase tracking-wider">Active Screen / Tab Name</span>
+                <span class="text-[9.5px] font-mono text-gh-muted" x-text="`Tab ${(hmiActiveTab||0)+1} of ${(hmiCfg().tabs||[]).length}`"></span>
+              </div>
+              <div>
+                <input type="text"
+                  :disabled="!canEdit()"
+                  :value="hmiActiveTabName()"
+                  @input="onActiveHmiTabNameInput($event.target.value)"
+                  @change="commitActiveHmiTabRename($event.target.value)"
+                  @keydown.enter.prevent="commitActiveHmiTabRename($event.target.value)"
+                  placeholder="e.g. MAIN OPS"
+                  class="inp py-1.5 px-2.5 text-[12px] font-extrabold text-gh-text border-gh-blue/50 focus:border-gh-cyan w-full">
+              </div>
+              <div class="grid grid-cols-3 gap-1.5" x-show="canEdit()">
+                <button @click="commitActiveHmiTabRename(hmiActiveTabName(), true)"
+                  class="px-2 py-1 rounded bg-gh-blue/15 hover:bg-gh-blue/25 border border-gh-blue/40 text-gh-cyan text-[10px] font-bold transition">
+                  Rename Tab
+                </button>
+                <button @click="addHmiTab()"
+                  class="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-gh-green text-[10px] font-bold transition">
+                  + Add Tab
+                </button>
+                <button @click="deleteHmiTab(hmiActiveTab)"
+                  :disabled="(hmiCfg().tabs||[]).length <= 1"
+                  :class="(hmiCfg().tabs||[]).length <= 1 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-red-500/25'"
+                  class="px-2 py-1 rounded bg-red-500/15 border border-red-500/40 text-gh-coral text-[10px] font-bold transition">
+                  Delete Tab
+                </button>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded bg-[#04070b] border border-gh-border space-y-2">
+              <div class="text-[9.5px] font-bold text-gh-amber uppercase tracking-wider">HMI Screen Config</div>
+              <div><label class="lbl">Window Title</label><input x-model="hmiCfg().title" @input="syncHmiCodeFromLayout()" class="inp py-1 px-2 font-bold text-gh-text"></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="lbl">Base Width</label><input type="number" x-model.number="hmiCfg().base_w" @input="syncHmiCodeFromLayout()" class="inp py-1 px-2 text-gh-cyan font-bold"></div>
+                <div><label class="lbl">Base Height</label><input type="number" x-model.number="hmiCfg().base_h" @input="syncHmiCodeFromLayout()" class="inp py-1 px-2 text-gh-cyan font-bold"></div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="lbl">Orientation</label>
+                  <select x-model="hmiCfg().orientation" @change="onHmiOrientationChange($event.target.value)" class="inp py-1 px-1.5 text-[11px] font-bold text-gh-purple">
+                    <option value="NORMAL">0° Normal (Landscape)</option>
+                    <option value="INVERTED">90° Inverted (Upside Down)</option>
+                    <option value="LEFT">180° Vertical (Rotate Left)</option>
+                    <option value="RIGHT">270° Vertical (Rotate Right)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="lbl">Target Screen</label>
+                  <select x-model.number="hmiCfg().target_monitor" @change="syncHmiToCode()" class="inp py-1 px-1.5 text-[11px] font-bold text-gh-cyan">
+                    <template x-for="m in hmiMonitorList()" :key="m.index">
+                      <option :value="m.index" :selected="Number(hmiCfg().target_monitor||0)===Number(m.index)" x-text="`Screen ${m.index}: ${m.name} (${m.res})`"></option>
+                    </template>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="lbl">Bind HMI to Master Task</label>
+                <select x-model="hmiCfg().task_name" @change="syncHmiCodeFromLayout()" class="inp py-1 px-2 text-gh-amber font-bold">
+                  <option value="NONE">NONE (Manual / Tool Call)</option>
+                  <template x-for="t in state.tasks" :key="t.task_name"><option :value="t.task_name" x-text="t.task_name"></option></template>
+                </select>
+              </div>
+              <!-- Boot-to-Glass: launch the touchscreen HMI automatically after every reboot / power loss -->
+              <label class="flex items-start justify-between gap-2 px-2 py-1.5 rounded border cursor-pointer transition"
+                :class="Number(hmiCfg().auto_start ?? 1) ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-gh-canvas/60 border-gh-border hover:border-gh-steel'"
+                title="When enabled the HMI is launched 2 s after the control plane boots. Even when disabled, an HMI that was running before a power loss is relaunched unless an operator explicitly stopped it.">
+                <span class="flex flex-col">
+                  <span class="text-[10px] font-bold uppercase tracking-wider" :class="Number(hmiCfg().auto_start ?? 1) ? 'text-gh-green' : 'text-gh-muted'">Auto-Launch on Boot</span>
+                  <span class="text-[9.5px] text-gh-muted" x-text="Number(hmiCfg().was_running ?? 1) ? 'Last state: RUNNING (resumes after power loss)' : 'Last state: STOPPED by operator'"></span>
+                </span>
+                <input type="checkbox" :disabled="!canEdit()" :checked="Boolean(Number(hmiCfg().auto_start ?? 1))"
+                  @change="hmiCfg().auto_start = $event.target.checked ? 1 : 0; saveHmi()"
+                  class="mt-0.5 accent-gh-green cursor-pointer">
+              </label>
+              <div class="pt-2 border-t border-gh-border/60 space-y-2">
+                <div class="text-[9.5px] font-bold text-gh-cyan uppercase tracking-wider">Canvas &amp; Screen Background</div>
+                <div class="grid grid-cols-2 gap-2 items-center">
+                  <div>
+                    <label class="lbl">Background Color</label>
+                    <div class="flex items-center space-x-1.5">
+                      <input type="color" x-model="hmiCfg().bg_color" @input="syncHmiCodeFromLayout()" @change="saveHmiScreenConfig()" class="w-7 h-7 p-0.5 rounded border border-gh-border bg-transparent cursor-pointer">
+                      <input type="text" x-model="hmiCfg().bg_color" @input="syncHmiCodeFromLayout()" @change="saveHmiScreenConfig()" class="inp py-0.5 px-1.5 text-[11px] font-mono flex-1">
+                    </div>
+                  </div>
+                  <div>
+                    <label class="lbl">Background Style</label>
+                    <select x-model="hmiCfg().bg_style" @change="syncHmiCodeFromLayout(); saveHmiScreenConfig()" class="inp py-1 px-1.5 text-[11px] font-bold text-gh-cyan">
+                      <option value="blueprint">CAD Blueprint Grid</option>
+                      <option value="grid">Grid Overlay</option>
+                      <option value="solid">Solid Matte</option>
+                      <option value="brushed">Brushed Industrial Metal</option>
+                      <option value="carbon">Carbon Panel</option>
+                      <option value="dots">Subtle Dot Matrix</option>
+                      <option value="image">Custom Image</option>
+                      <option value="image_grid">Custom Image + Grid</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label class="lbl">Background Image URL / Upload</label>
+                  <div class="flex items-center gap-1.5">
+                    <input type="text" x-model="hmiCfg().bg_image" @input="syncHmiCodeFromLayout()" @change="saveHmiScreenConfig()" placeholder="/hmi_assets/bg.png or https://..." class="inp py-1 px-1.5 text-[10.5px] font-mono flex-1 min-w-0">
+                    <label class="px-2 py-1 rounded bg-gh-blue/15 hover:bg-gh-blue/25 border border-gh-blue/40 text-gh-cyan text-[10px] font-bold cursor-pointer shrink-0 select-none">
+                      Upload
+                      <input type="file" accept=".png,.jpg,.jpeg,.bmp,image/png,image/jpeg,image/bmp" @change="uploadHmiBgImage($event)" class="hidden">
+                    </label>
+                    <button x-show="hmiCfg().bg_image" @click="hmiCfg().bg_image=''; syncHmiCodeFromLayout(); saveHmiScreenConfig()" title="Clear background image" class="px-1.5 py-1 rounded bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral text-[10px] font-bold shrink-0">✕</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <div class="flex justify-between items-center mb-1">
+                      <label class="lbl mb-0">Image Opacity</label>
+                      <span class="text-[10px] font-mono text-gh-cyan font-bold" x-text="`${Math.round(Number(hmiCfg().bg_opacity ?? 100))}%`"></span>
+                    </div>
+                    <input type="range" min="0" max="100" step="5" :value="hmiCfg().bg_opacity ?? 100" @input="hmiCfg().bg_opacity = Number($event.target.value); syncHmiCodeFromLayout()" @change="saveHmiScreenConfig()" class="w-full h-1.5 bg-gh-panel rounded cursor-pointer accent-gh-cyan">
+                  </div>
+                  <div>
+                    <div class="flex justify-between items-center mb-1">
+                      <label class="lbl mb-0">Grid Opacity</label>
+                      <span class="text-[10px] font-mono text-gh-amber font-bold" x-text="`${Math.round((hmiCfg().grid_opacity ?? 0.45) * 100)}%`"></span>
+                    </div>
+                    <input type="range" min="0.05" max="1.0" step="0.05" :value="hmiCfg().grid_opacity ?? 0.45" @input="hmiCfg().grid_opacity = Number($event.target.value); syncHmiCodeFromLayout()" @change="saveHmiScreenConfig()" class="w-full h-1.5 bg-gh-panel rounded cursor-pointer accent-gh-cyan">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="px-2.5 py-1 rounded bg-[#04070b] border border-gh-border text-[9.5px] font-bold text-gh-cyan uppercase tracking-wider flex justify-between items-center">
+                <span>Screen Tabs</span>
+                <button x-show="canEdit()" @click="addHmiTab()" class="text-gh-green font-bold">+ Add Tab</button>
+              </div>
+              <template x-for="(tname, idx) in hmiCfg().tabs" :key="idx">
+                <div @click="hmiActiveTab=idx" @dblclick.stop="renameHmiTab(idx)" :class="hmiActiveTab===idx ? 'border-l-gh-green bg-emerald-500/[0.06] border-gh-steel' : 'border-l-transparent bg-gh-canvas/90 border-gh-border'" class="rounded border border-l-[3px] px-2.5 py-1.5 flex justify-between items-center cursor-pointer transition">
+                  <span class="font-bold text-gh-text truncate" x-text="cleanHmiTabTitle(tname, idx)"></span>
+                  <div class="space-x-1.5 shrink-0">
+                    <button @click.stop="renameHmiTab(idx)" class="text-[10px] text-gh-cyan">Rename</button>
+                    <button x-show="hmiCfg().tabs.length>1" @click.stop="deleteHmiTab(idx)" class="text-[10px] text-gh-coral">✕</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="px-2.5 py-1 rounded bg-[#04070b] border border-gh-border text-[9.5px] font-bold text-gh-purple uppercase tracking-wider flex justify-between">
+                <span>Widgets on Active Tab</span>
+                <span class="text-gh-muted" x-text="hmiTabWidgets().length"></span>
+              </div>
+              <template x-for="w in hmiTabWidgets()" :key="w.id">
+                <div @click="selHmiWidgetId=w.id" :class="selHmiWidgetId===w.id ? 'border-l-gh-green bg-emerald-500/[0.06] border-gh-steel' : 'border-l-transparent bg-gh-canvas/90 border-gh-border'" class="rounded border border-l-[3px] p-2 cursor-pointer flex justify-between items-center transition">
+                  <div class="truncate"><div class="font-bold text-gh-text text-[11px] truncate" x-text="w.label"></div><div class="text-[9.5px] text-gh-cyan" x-text="`${w.id} (${w.x},${w.y})`"></div></div>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-purple font-bold" x-text="w.type.replace('custom_','').replace('gui_','')"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- 7. Terminal Shortcuts -->
+        <template x-if="activeTab==='terminal'">
+          <div class="space-y-1.5">
+            <template x-for="sc in termShortcuts" :key="sc.cmd">
+              <div @click="execTerm(sc.cmd)" class="rounded border border-gh-border border-l-[3px] border-l-gh-green px-2.5 py-2 bg-gh-canvas/90 hover:border-gh-steel cursor-pointer transition">
+                <div class="font-bold text-gh-green" x-text="`$ ${sc.cmd}`"></div>
+                <div class="text-[9.5px] text-gh-muted mt-0.5" x-text="sc.label"></div>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <!-- UNIVERSAL BOTTOM MECHANICAL STATUS & ACTION BAR ACROSS ALL TABS -->
+      <div class="px-3 py-1.5 border-t border-gh-border bg-[#04070b] flex items-center justify-between font-mono text-[10px] shrink-0">
+        <!-- 3. Master Tasks Footer -->
+        <template x-if="activeTab==='tasks'">
+          <div class="w-full flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2 h-2 rounded-full" :class="state.tasks.some(t => t.enabled) ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-gh-muted'"></span>
+              <span class="text-gh-muted font-bold uppercase" x-text="`ACTIVE: ${state.tasks.filter(t => t.enabled).length} / ${state.tasks.length}`"></span>
+            </div>
+            <div class="flex items-center space-x-1.5">
+              <button x-show="selTask && canOperate()" @click="apiPost('/api/task/run', {task_name: selTask})" title="Dispatch Single Cycle Now" class="px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 hover:bg-blue-500/20 text-gh-cyan font-bold">&#9654; Step</button>
+              <button x-show="selTask" @click="$dispatch('open-task-modal')" title="Open Master Task Inspector" class="p-1 rounded bg-gh-panel border border-gh-border hover:border-gh-steel text-gh-text">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </button>
+              <button x-show="selTask && canOperate()" @click="resetWatchdog()" title="Reset Task Watchdog" :class="(taskForm.status==='TRIPPED' || taskForm.consec_faults > 0 || taskForm.overrun_count > 0) ? 'border-amber-500/30 text-gh-amber bg-amber-500/10' : 'border-gh-border text-gh-muted hover:text-gh-text bg-gh-panel'" class="p-1 rounded border">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+              <button x-show="selTask && canEdit()" @click="deleteMasterTask(selTask)" :title="`Delete Task ${selTask}`" class="p-1 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <!-- 7B. HMI Builder Footer -->
+        <template x-if="activeTab==='hmi'">
+          <div class="w-full flex items-center justify-between">
+            <span class="text-gh-muted font-bold uppercase" x-text="`TABS: ${hmiCfg().tabs.length} • WIDGETS: ${(hmiCfg().widgets||[]).length}`"></span>
+            <div class="flex items-center space-x-1.5">
+              <button x-show="canOperate()" @click="toggleHmiRun('toggle')" class="px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 hover:bg-blue-500/20 text-gh-cyan font-bold" x-text="(state.hmi_telemetry?.running || hmiCfg().running) ? '⏹ Stop' : '↗ Launch'"></button>
+              <button x-show="canEdit()" @click="saveHmi()" class="px-2.5 py-0.5 rounded bg-emerald-600 text-white font-bold">Save</button>
+            </div>
+          </div>
+        </template>
+
+        <!-- 8. Terminal & Portal Fallback Footer -->
+        <template x-if="activeTab==='terminal' || activeTab==='portal'">
+          <div class="w-full flex items-center justify-between">
+            <span class="text-gh-muted font-bold uppercase" x-text="`HOST // ${state.system_hw.hostname || 'NODE'}`"></span>
+            <span class="text-gh-cyan" x-text="state.term_cwd || ''"></span>
+          </div>
+        </template>
+      </div>
+    </aside>

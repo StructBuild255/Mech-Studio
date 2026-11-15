@@ -1,0 +1,266 @@
+module main;
+
+import core.thread : Thread;
+import core.time : dur;
+import core.atomic : atomicLoad, atomicStore;
+import core.sys.posix.signal : signal, SIGTERM, SIGINT, SIGHUP, SIGPIPE, SIG_IGN;
+import core.sys.posix.unistd : _exit;
+import std.stdio : writeln, writefln, stdout;
+import std.file : thisExePath, exists, isDir, chdir;
+import std.path : dirName;
+import std.string : strip;
+import std.conv : to;
+
+import shm_gvl;
+import control_loops;
+import hal_io;
+import block_compiler;
+import scheduler;
+import webapp_hmi;
+import process_mapper;
+import db;
+import http_server;
+import build_info : MECH_GIT_COMMIT, MECH_BUILD_UTC;
+import runtime.blackbox : initBlackbox, recordBlackboxEvent, BlackboxEventType, BlackboxSeverity;
+import runtime.selftest : runSelfTestSuite;
+import hmi.peer_shadow_worker : startPeerHmiShadowWorker;
+
+__gshared shared(bool) g_shutdown_requested = false;
+
+extern(C) void handleGracefulShutdownSignal(int sig) nothrow @nogc {
+    atomicStore(g_shutdown_requested, true);
+}
+
+void main(string[] args) {
+    initCoreSync();
+
+    for (size_t i = 1; i < args.length; i++) {
+        if (args[i] == "--selftest") {
+            _exit(runSelfTestSuite());
+        }
+    }
+
+    signal(SIGTERM, &handleGracefulShutdownSignal);
+    signal(SIGINT, &handleGracefulShutdownSignal);
+    // Pass 3: update.sh / the update API fall back to `pkill -HUP`; treat it as a graceful stop
+    // so the fail-safe output path below also runs on that restart route.
+    signal(SIGHUP, &handleGracefulShutdownSignal);
+    // Audit Pass 2: The MariaDB wire client (db.d sockWriteExact) uses write(2) on TCP sockets
+    // without MSG_NOSIGNAL. A server-side RST mid-write raised SIGPIPE whose default action
+    // terminates the ENTIRE control process. Ignore it process-wide; EPIPE is handled inline.
+    signal(SIGPIPE, SIG_IGN);
+    string baseDir = WORKSPACE_ROOT;
+    try { if (exists(baseDir) && isDir(baseDir)) chdir(baseDir); } catch (Exception) {}
+    ushort mainPort = 12000;
+    ushort webappPortOverride = 0;
+    int mechlinkPort = 12077;
+    bool safeMode = false;
+
+    import std.process : environment;
+    import std.file : mkdirRecurse;
+    import std.path : buildNormalizedPath;
+    import storage.schema_migrate : g_data_dir_override, g_active_cartridge_path, g_custom_cartridge_dir, initWorkspacePaths;
+    try {
+        string envWebPort = environment.get("MECH_WEBAPP_PORT", "").strip();
+        if (envWebPort.length > 0) webappPortOverride = to!ushort(envWebPort);
+    } catch (Exception) {}
+    try {
+        string envMlPort = environment.get("MECH_MECHLINK_PORT", "").strip();
+        if (envMlPort.length > 0) mechlinkPort = to!int(envMlPort);
+    } catch (Exception) {}
+
+    for (size_t i = 1; i < args.length; i++) {
+        if (args[i] == "--safe") {
+            safeMode = true;
+        } else if (args[i] == "--port" && i + 1 < args.length) {
+            try { mainPort = to!ushort(args[++i]); } catch (Exception) {}
+        } else if (args[i] == "--webapp-port" && i + 1 < args.length) {
+            try { webappPortOverride = to!ushort(args[++i]); } catch (Exception) {}
+        } else if (args[i] == "--mechlink-port" && i + 1 < args.length) {
+            try { mechlinkPort = to!int(args[++i]); } catch (Exception) {}
+        } else if (args[i] == "--data-dir" && i + 1 < args.length) {
+            try {
+                string dd = args[++i].strip();
+                if (dd.length > 0) {
+                    mkdirRecurse(dd);
+                    g_data_dir_override = buildNormalizedPath(dd);
+                    g_active_cartridge_path = "";
+                    g_custom_cartridge_dir = "";
+                    initWorkspacePaths();
+                }
+            } catch (Exception) {}
+        }
+    }
+
+    g_safe_mode = safeMode;
+    if (safeMode) g_cyclic_enabled = false;
+
+    initBlackbox();
+    recordBlackboxEvent(
+        BlackboxEventType.BOOT_INIT,
+        safeMode ? BlackboxSeverity.WARN : BlackboxSeverity.INFO,
+        "mech_studio_server",
+        safeMode ? ("BOOT_SAFE_MODE commit=" ~ MECH_GIT_COMMIT) : ("BOOT_NORMAL commit=" ~ MECH_GIT_COMMIT)
+    );
+
+    writefln("[MECH STUDIO] Booting Native Dlang Control Plane in %s (port :%d, safe=%s, commit=%s, built=%s)",
+        baseDir, mainPort, safeMode, MECH_GIT_COMMIT, MECH_BUILD_UTC);
+    stdout.flush();
+
+    // 1. Initialize Lock-Free Shared Memory GVL (/dev/shm/mech_gvl)
+    if (!initShmGvl(false)) {
+        recordBlackboxEvent(BlackboxEventType.BOOT_INIT, BlackboxSeverity.CRITICAL, "mech_gvl", "FATAL: Failed to map /dev/shm/mech_gvl");
+        writeln("[FATAL] Failed to map /dev/shm/mech_gvl");
+        return;
+    }
+
+    // 2. Initialize Subsystems
+    initControlLoops();
+    initHalIo();
+    initBlockCompiler();
+    initScheduler();
+    initWebAppAndHmi();
+
+    // 3. Initialize & Hydrate Active SQLite Cartridge
+    initDatabaseEngine();
+    recordBlackboxEvent(
+        BlackboxEventType.PLC_STATE_CHANGE,
+        g_safe_mode ? BlackboxSeverity.WARN : BlackboxSeverity.INFO,
+        g_safe_mode ? "SAFE_MODE" : (g_cyclic_enabled ? "RUN" : "PAUSED"),
+        "Initial PLC cyclic state post-hydration"
+    );
+
+    // 3a. Start Asynchronous Peer Shadow Tag Poller (/dev/shm/mech_peer_shadow)
+    startPeerHmiShadowWorker();
+
+    // 3b. Start Pure-Ethernet MechLink v1 & Mech-Mini Discovery Transceiver on UDP :12077 (background USB probing disabled)
+    if (mechlinkPort > 0 && mechlinkPort <= 65535) {
+        startMechMiniService(cast(ushort)mechlinkPort, false);
+    }
+
+    // 3c. Start 20ms TwinCAT-Style Hardware Operational Backplane Scan Thread
+    startBackplaneScanThread();
+
+    // 3c. Initialize & Start 50ms Visual Process Mapper Bucket-Brigade Engine
+    initProcessMapper();
+    startProcessMapperThread();
+
+    // 4. Compile Native Function Blocks & Launch Real-Time Task Threads
+    syncAllTaskThreads();
+
+    // 5. Pre-build RAM JSON Snapshot for <1.0ms GET /api/state
+    initHttpServerState();
+    rebuildCachedStateAndTelemetry();
+
+    // 6. Start HTTP Listeners (:12000 Main IDE + :12001 Web HMI Portal)
+    ushort webPort = webappPortOverride > 0
+        ? webappPortOverride
+        : cast(ushort)(g_webapp.port > 0 ? g_webapp.port : 12001);
+    startHttpListenerThread(mainPort, false);
+    startHttpListenerThread(webPort, true);
+
+    writefln("[MECH STUDIO] Native Dlang Server READY on 0.0.0.0:%d and Web HMI on 0.0.0.0:%d", mainPort, webPort);
+    stdout.flush();
+
+    // 7. Background Maintenance, 500ms RAM Cache Refresher, Flight Recorder, Historian & 3.0s SQLite Batch Flusher Loop
+    ulong tickIter = 0;
+    bool prevEffectiveRun = (g_cyclic_enabled && !g_safe_mode);
+
+    while (!atomicLoad(g_shutdown_requested)) {
+        Thread.sleep(dur!"msecs"(500));
+        tickIter++;
+
+        bool curEffectiveRun = (g_cyclic_enabled && !g_safe_mode);
+        if (prevEffectiveRun && !curEffectiveRun) {
+            try {
+                if (g_safe_mode) {
+                    halForceSafeOutputs("SAFE_MODE_TRANSITION");
+                } else if (g_safe_outputs_on_pause) {
+                    halForceSafeOutputs("PAUSE_TRANSITION");
+                }
+            } catch (Throwable) {}
+        }
+        prevEffectiveRun = curEffectiveRun;
+
+        try {
+            if (tickIter % 2 == 0) {
+                updateHostTelemetryInRam();
+                recordFlightTick();
+                flushDirtyDataFramesShmSnapshot();
+            }
+            rebuildCachedStateAndTelemetry();
+        } catch (Throwable) {}
+
+        // Every 3.0 seconds (6 * 500ms): batch-flush dirty retentive GVL tags, task telemetry, block stats, and logs to SQLite
+        if (tickIter % 6 == 0) {
+            try {
+                flushDirtyRuntimeToSqlite();
+            } catch (Throwable) {}
+        }
+
+        // Every 30.0 seconds (60 * 500ms): dlclose()+unlink retired Function Block .so handles past their grace period
+        if (tickIter % 60 == 0) {
+            try {
+                sweepRetiredDlHandles();
+            } catch (Throwable) {}
+        }
+
+        // Every 15.0 seconds (30 * 500ms): verify and persist all RETAINED globals to SQLite
+        if (tickIter % 30 == 0) {
+            try {
+                persistRetainedGlobalsToSqlite();
+            } catch (Throwable) {}
+        }
+
+        // Every 5.0 seconds (10 * 500ms): Auto-Historian periodic snapshot
+        if (tickIter % 10 == 0 && g_historian.enabled) {
+            try {
+                logHistorianBatch();
+            } catch (Throwable) {}
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Pass 3: Graceful shutdown fail-safe sequence (systemctl stop/restart, SIGINT, SIGHUP).
+    // 1. Stop new Master Task scans and wait (<= 1 s) for in-flight scans to leave their .so code.
+    // 2. Drive every DO/relay to its fail-safe state on the real hardware and freeze output writes,
+    //    so a heater relay is never left energized while the controller is down.
+    // 3. Persist retentive globals and runtime telemetry.
+    // ---------------------------------------------------------------------
+    writeln("[MECH STUDIO] Graceful shutdown: stopping task scans, de-energizing outputs...");
+    stdout.flush();
+    g_cyclic_enabled = false;
+    for (int w = 0; w < 50; w++) {
+        bool anyRunning = false;
+        try {
+            synchronized (g_task_mutex) {
+                foreach (ref t; g_tasks) {
+                    if (t.is_running) { anyRunning = true; break; }
+                }
+            }
+        } catch (Throwable) {}
+        if (!anyRunning) break;
+        Thread.sleep(dur!"msecs"(20));
+    }
+    try {
+        unloadAllBlockSos();
+        forceAllOutputsSafeOff();
+        stopPortSniffer();
+        stopMechMiniService();
+        flushDirtyDataFramesShmSnapshot();
+    } catch (Throwable) {}
+
+    try {
+        persistRetainedGlobalsToSqlite();
+        flushDirtyRuntimeToSqlite();
+    } catch (Throwable) {}
+    recordBlackboxEvent(
+        BlackboxEventType.SHUTDOWN_CLEAN,
+        BlackboxSeverity.INFO,
+        "mech_studio_server",
+        "Graceful shutdown complete (outputs safe, retentive state persisted)"
+    );
+    writeln("[MECH STUDIO] Shutdown complete (outputs safe, retentive state persisted).");
+    stdout.flush();
+    _exit(0);
+}
