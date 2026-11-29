@@ -1,0 +1,138 @@
+<!-- 0. MECH-STYLE MINIMALIST APPLIANCE LAUNCHER (ALL MODULES — 4 FRAMED DOMAIN CONTAINERS) -->
+<div x-show="activeTab==='home'" x-cloak class="flex-1 overflow-y-auto bg-gh-canvas font-sans select-none">
+  <div id="mech-launcher-container" class="max-w-6xl mx-auto py-8 px-6 space-y-6">
+
+    <!-- CLEAN UNDERSTATED TOP ROW -->
+    <div class="flex items-center justify-between border-b border-gray-800/80 pb-4">
+      <div class="flex items-center space-x-3">
+        <h1 class="text-lg font-semibold text-gray-100 tracking-tight">Modules</h1>
+        <span class="text-xs text-gray-500 font-mono hidden sm:inline">// Industrial Engineering Appliance</span>
+      </div>
+      <span class="px-3 py-1 rounded-full bg-[#12161f] border border-gray-800 text-[11px] font-mono font-medium text-gray-400"
+        x-text="`Show All Modules (${applianceModules('ALL').length})`"></span>
+    </div>
+
+    <!-- 4 FRAMED DOMAIN CONTAINERS -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div class="flex flex-col gap-6">
+        <!-- CONTAINER 1: CONTROL & AUTOMATION (6 Modules) -->
+        <div id="domain-box-control" class="mech-domain-box bg-[#0c1017]/90 border border-gray-800/90 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between border-b border-gray-800/80 pb-3 mb-4">
+              <div class="flex items-center space-x-2.5">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+                <span class="text-[11px] font-bold tracking-wider text-cyan-400 uppercase font-mono">1. CONTROL &amp; AUTOMATION</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono font-bold text-cyan-300"
+                x-text="`${applianceModules('CONTROL').length} Modules`"></span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+              <template x-for="m in applianceModules('CONTROL')" :key="m.id">
+                <div :id="`tile-${m.id}`" @click="openApplianceModule(m)" @contextmenu.prevent="popOutModule(m.id)"
+                  title="Click to open module • Right-click or click ↗ to pop out in a new window"
+                  class="mech-module-tile h-32 rounded-xl bg-[#12161f] border border-gray-800/80 hover:border-cyan-500/50 hover:bg-[#171c26] transition-all cursor-pointer flex flex-col items-center justify-center p-3.5 group relative">
+                  <button :id="`popout-btn-${m.id}`" @click.stop="popOutModule(m.id)"
+                    title="Pop Out Module in New Window (or Right-Click Tile)"
+                    class="absolute top-2 right-2 w-6 h-6 rounded-md bg-white/[0.03] hover:bg-cyan-500/20 border border-transparent hover:border-cyan-500/40 flex items-center justify-center text-[11px] text-gray-500 group-hover:text-gray-300 hover:!text-cyan-400 font-mono transition">
+                    ↗
+                  </button>
+                  <div class="w-11 h-11 rounded-xl flex items-center justify-center transition-all" :class="m.iconBg" x-html="m.icon"></div>
+                  <div class="text-xs font-medium text-gray-200 mt-3 text-center leading-tight" x-text="m.title"></div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTAINER 2: FIELD I/O & HMI (5 Modules) -->
+        <div id="domain-box-hmi-hw" class="mech-domain-box bg-[#0c1017]/90 border border-gray-800/90 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between border-b border-gray-800/80 pb-3 mb-4">
+              <div class="flex items-center space-x-2.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+                <span class="text-[11px] font-bold tracking-wider text-emerald-400 uppercase font-mono">2. FIELD I/O &amp; HMI</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono font-bold text-emerald-300"
+                x-text="`${applianceModules('HMI_HW').length} Modules`"></span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+              <template x-for="m in applianceModules('HMI_HW')" :key="m.id">
+                <div :id="`tile-${m.id}`" @click="openApplianceModule(m)" @contextmenu.prevent="popOutModule(m.id)"
+                  title="Click to open module • Right-click or click ↗ to pop out in a new window"
+                  class="mech-module-tile h-32 rounded-xl bg-[#12161f] border border-gray-800/80 hover:border-emerald-500/50 hover:bg-[#171c26] transition-all cursor-pointer flex flex-col items-center justify-center p-3.5 group relative">
+                  <button :id="`popout-btn-${m.id}`" @click.stop="popOutModule(m.id)"
+                    title="Pop Out Module in New Window (or Right-Click Tile)"
+                    class="absolute top-2 right-2 w-6 h-6 rounded-md bg-white/[0.03] hover:bg-emerald-500/20 border border-transparent hover:border-emerald-500/40 flex items-center justify-center text-[11px] text-gray-500 group-hover:text-gray-300 hover:!text-emerald-400 font-mono transition">
+                    ↗
+                  </button>
+                  <div class="w-11 h-11 rounded-xl flex items-center justify-center transition-all" :class="m.iconBg" x-html="m.icon"></div>
+                  <div class="text-xs font-medium text-gray-200 mt-3 text-center leading-tight" x-text="m.title"></div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="flex flex-col gap-6">
+        <!-- CONTAINER 3: DATA & INTEGRATIONS (2 Modules) -->
+        <div id="domain-box-data-int" class="mech-domain-box bg-[#0c1017]/90 border border-gray-800/90 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between border-b border-gray-800/80 pb-3 mb-4">
+              <div class="flex items-center space-x-2.5">
+                <span class="w-2 h-2 rounded-full bg-purple-400 shadow-[0_0_8px_#c084fc]"></span>
+                <span class="text-[11px] font-bold tracking-wider text-purple-400 uppercase font-mono">3. DATA &amp; INTEGRATIONS</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-purple-500/10 border border-purple-500/30 text-[10px] font-mono font-bold text-purple-300"
+                x-text="`${applianceModules('DATA_INT').length} Modules`"></span>
+            </div>
+            <div class="grid grid-cols-2 gap-3.5">
+              <template x-for="m in applianceModules('DATA_INT')" :key="m.id">
+                <div :id="`tile-${m.id}`" @click="openApplianceModule(m)" @contextmenu.prevent="popOutModule(m.id)"
+                  title="Click to open module • Right-click or click ↗ to pop out in a new window"
+                  class="mech-module-tile h-32 rounded-xl bg-[#12161f] border border-gray-800/80 hover:border-purple-500/50 hover:bg-[#171c26] transition-all cursor-pointer flex flex-col items-center justify-center p-3.5 group relative">
+                  <button :id="`popout-btn-${m.id}`" @click.stop="popOutModule(m.id)"
+                    title="Pop Out Module in New Window (or Right-Click Tile)"
+                    class="absolute top-2 right-2 w-6 h-6 rounded-md bg-white/[0.03] hover:bg-purple-500/20 border border-transparent hover:border-purple-500/40 flex items-center justify-center text-[11px] text-gray-500 group-hover:text-gray-300 hover:!text-purple-400 font-mono transition">
+                    ↗
+                  </button>
+                  <div class="w-11 h-11 rounded-xl flex items-center justify-center transition-all" :class="m.iconBg" x-html="m.icon"></div>
+                  <div class="text-xs font-medium text-gray-200 mt-3 text-center leading-tight" x-text="m.title"></div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTAINER 4: APPLIANCE & SYSTEM (4 Modules) -->
+        <div id="domain-box-sys-sec" class="mech-domain-box bg-[#0c1017]/90 border border-gray-800/90 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between border-b border-gray-800/80 pb-3 mb-4">
+              <div class="flex items-center space-x-2.5">
+                <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+                <span class="text-[11px] font-bold tracking-wider text-amber-400 uppercase font-mono">4. APPLIANCE &amp; SYSTEM</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[10px] font-mono font-bold text-amber-300"
+                x-text="`${applianceModules('SYS_SEC').length} Modules`"></span>
+            </div>
+            <div class="grid grid-cols-2 gap-3.5">
+              <template x-for="m in applianceModules('SYS_SEC')" :key="m.id">
+                <div :id="`tile-${m.id}`" @click="openApplianceModule(m)" @contextmenu.prevent="popOutModule(m.id)"
+                  title="Click to open module • Right-click or click ↗ to pop out in a new window"
+                  class="mech-module-tile h-32 rounded-xl bg-[#12161f] border border-gray-800/80 hover:border-amber-500/50 hover:bg-[#171c26] transition-all cursor-pointer flex flex-col items-center justify-center p-3.5 group relative">
+                  <button :id="`popout-btn-${m.id}`" @click.stop="popOutModule(m.id)"
+                    title="Pop Out Module in New Window (or Right-Click Tile)"
+                    class="absolute top-2 right-2 w-6 h-6 rounded-md bg-white/[0.03] hover:bg-amber-500/20 border border-transparent hover:border-amber-500/40 flex items-center justify-center text-[11px] text-gray-500 group-hover:text-gray-300 hover:!text-amber-400 font-mono transition">
+                    ↗
+                  </button>
+                  <div class="w-11 h-11 rounded-xl flex items-center justify-center transition-all" :class="m.iconBg" x-html="m.icon"></div>
+                  <div class="text-xs font-medium text-gray-200 mt-3 text-center leading-tight" x-text="m.title"></div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>

@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""
+Mech-Studio Local Admin Password Reset & Credential Provisioner (/usr/bin/mech-studio-passwd).
+Updates or creates an ADMIN user in /var/lib/mech/mech-studio/mech_studio.sqlite using
+Mech-Studio's exact PBKDF2-HMAC-SHA256 (100,000 iterations) format, clears any account
+lockout, updates /etc/mech/studio-admin.credentials (0640 root:mech), and restarts
+mech-studio.service so in-memory user credentials reload immediately.
+"""
+import argparse
+import datetime
+import grp
+import hashlib
+import os
+import pwd
+import secrets
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+PBKDF2_ITERATIONS = 100_000
+DEFAULT_DB = "/var/lib/mech/mech-studio/mech_studio.sqlite"
+DEFAULT_CREDS_FILE = "/etc/mech/studio-admin.credentials"
+
+
+def hash_password_pbkdf2(password: str, salt_hex: str = "") -> tuple[str, str]:
+    if not salt_hex:
+        salt_hex = secrets.token_hex(16)
+    salt_bytes = bytes.fromhex(salt_hex)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_bytes, PBKDF2_ITERATIONS)
+    dk_hex = dk.hex().lower()
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt_hex.lower()}${dk_hex}", salt_hex.lower()
+
+
+def write_credentials_files(username: str, password: str, db_path: str, etc_creds_path: str) -> list[str]:
+    written = []
+    now_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    body = (
+        f"# Mech-Studio Local Web IDE (:12000) Admin Credentials\n"
+        f"# Rotate anytime with: sudo mech-studio-passwd {username} <new-password>\n"
+        f"username={username}\n"
+        f"password={password}\n"
+        f"updated_at={now_str}\n"
+    )
+
+    db_dir = os.path.dirname(os.path.abspath(db_path))
+    if db_dir and os.path.isdir(db_dir):
+        local_cred = os.path.join(db_dir, ".initial_admin_credentials")
+        tmp_local = local_cred + ".tmp"
+        fd = os.open(tmp_local, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, body.encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.chmod(tmp_local, 0o600)
+        if os.geteuid() == 0:
+            try:
+                pw = pwd.getpwnam("mech")
+                os.chown(tmp_local, pw.pw_uid, pw.pw_gid)
+            except KeyError:
+                pass
+        os.replace(tmp_local, local_cred)
+        written.append(local_cred)
+
+    if etc_creds_path:
+        etc_dir = os.path.dirname(os.path.abspath(etc_creds_path))
+        try:
+            os.makedirs(etc_dir, exist_ok=True)
+            tmp_etc = etc_creds_path + ".tmp"
+            fd = os.open(tmp_etc, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o640)
+            try:
+                os.write(fd, body.encode("utf-8"))
+            finally:
+                os.close(fd)
+            os.chmod(tmp_etc, 0o640)
+            if os.geteuid() == 0:
+                try:
+                    gr = grp.getgrnam("mech")
+                    os.chown(tmp_etc, 0, gr.gr_gid)
+                except KeyError:
+                    pass
+            os.replace(tmp_etc, etc_creds_path)
+            written.append(etc_creds_path)
+        except OSError:
+            pass
+
+    return written
+
+
+def set_studio_password(
+    username: str,
+    password: str,
+    db_path: str = DEFAULT_DB,
+    etc_creds_path: str = DEFAULT_CREDS_FILE,
+    restart_service: bool = True,
+) -> int:
+    username = username.strip()
+    if not username:
+        print("[mech-studio-passwd] ERROR: username cannot be empty.", file=sys.stderr)
+        return 1
+    if len(password) < 4:
+        print("[mech-studio-passwd] ERROR: password must be at least 4 characters.", file=sys.stderr)
+        return 1
+    if not os.path.isfile(db_path):
+        print(f"[mech-studio-passwd] ERROR: database not found: {db_path}", file=sys.stderr)
+        return 1
+
+    pw_hash, salt_hex = hash_password_pbkdf2(password)
+    now_str = datetime.datetime.now().strftime("%H:%M:%S")
+
+    conn = sqlite3.connect(db_path, timeout=10.0)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sys_users (
+                username TEXT PRIMARY KEY,
+                password_hash TEXT,
+                salt TEXT,
+                role TEXT DEFAULT 'OPERATOR',
+                theme TEXT DEFAULT 'dark',
+                created_at TEXT,
+                last_login TEXT,
+                failed_attempts INTEGER DEFAULT 0,
+                max_attempts INTEGER DEFAULT 5,
+                locked INTEGER DEFAULT 0
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sys_kv (
+                key TEXT PRIMARY KEY,
+                val TEXT,
+                value TEXT,
+                updated_at TEXT DEFAULT ''
+            );
+            """
+        )
+        cur = conn.execute("SELECT username FROM sys_users WHERE username = ?;", (username,))
+        if cur.fetchone():
+            conn.execute(
+                """
+                UPDATE sys_users
+                   SET password_hash = ?,
+                       salt = ?,
+                       role = 'ADMIN',
+                       failed_attempts = 0,
+                       locked = 0
+                 WHERE username = ?;
+                """,
+                (pw_hash, salt_hex, username),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO sys_users (username, password_hash, salt, role, theme, created_at, last_login, failed_attempts, max_attempts, locked)
+                VALUES (?, ?, ?, 'ADMIN', 'dark', ?, ?, 0, 5, 0);
+                """,
+                (username, pw_hash, salt_hex, now_str, now_str),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO sys_kv (key, val, value, updated_at) VALUES ('require_ui_login', 'true', 'true', ?);",
+            (now_str,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    os.chmod(db_path, 0o600)
+    if os.geteuid() == 0:
+        try:
+            pw = pwd.getpwnam("mech")
+            os.chown(db_path, pw.pw_uid, pw.pw_gid)
+        except KeyError:
+            pass
+
+    written = write_credentials_files(username, password, db_path, etc_creds_path)
+
+    restarted = False
+    if restart_service and os.path.isdir("/run/systemd/system"):
+        r = subprocess.run(
+            ["systemctl", "try-restart", "mech-studio.service"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        restarted = r.returncode == 0
+
+    print(f"[mech-studio-passwd] Updated ADMIN user '{username}' in {db_path} (unlocked, PBKDF2-SHA256 100k).")
+    for p in written:
+        print(f"  Credentials saved -> {p}")
+    if restart_service:
+        print(f"  Service reload    -> {'mech-studio.service restarted' if restarted else 'skipped (service not active)'}")
+    return 0
+
+
+def run_selftest() -> int:
+    # 1. Verify PBKDF2-SHA256 format & deterministic vector
+    fixed_salt = "00112233445566778899aabbccddeeff"
+    h1, s1 = hash_password_pbkdf2("bench_pass_2026", fixed_salt)
+    assert s1 == fixed_salt
+    parts = h1.split("$")
+    assert len(parts) == 4 and parts[0] == "pbkdf2_sha256" and parts[1] == "100000" and parts[2] == fixed_salt
+    assert len(parts[3]) == 64
+
+    with tempfile.TemporaryDirectory(prefix="mech_passwd_selftest_") as tmp:
+        db_path = os.path.join(tmp, "var", "mech_studio.sqlite")
+        etc_cred = os.path.join(tmp, "etc", "studio-admin.credentials")
+        os.makedirs(os.path.dirname(db_path), exist_ok=True)
+        c = sqlite3.connect(db_path)
+        c.execute(
+            "CREATE TABLE sys_users (username TEXT PRIMARY KEY, password_hash TEXT, salt TEXT, role TEXT, theme TEXT, created_at TEXT, last_login TEXT, failed_attempts INTEGER, max_attempts INTEGER, locked INTEGER);"
+        )
+        c.execute(
+            "INSERT INTO sys_users VALUES ('admin', 'old', 'oldsalt', 'OPERATOR', 'dark', '00:00:00', '00:00:00', 5, 5, 1);"
+        )
+        c.commit()
+        c.close()
+
+        rc = set_studio_password("admin", "NewBenchSecret42!", db_path=db_path, etc_creds_path=etc_cred, restart_service=False)
+        assert rc == 0
+
+        chk = sqlite3.connect(db_path)
+        row = chk.execute("SELECT password_hash, salt, role, failed_attempts, locked FROM sys_users WHERE username='admin';").fetchone()
+        chk.close()
+        assert row is not None
+        assert row[0].startswith("pbkdf2_sha256$100000$")
+        assert len(row[1]) == 32
+        assert row[2] == "ADMIN"
+        assert row[3] == 0 and row[4] == 0
+        assert os.path.isfile(etc_cred)
+        assert (os.stat(etc_cred).st_mode & 0o777) == 0o640
+        local_cred = os.path.join(os.path.dirname(db_path), ".initial_admin_credentials")
+        assert os.path.isfile(local_cred)
+        assert (os.stat(local_cred).st_mode & 0o777) == 0o600
+        with open(etc_cred, "r", encoding="utf-8") as f:
+            txt = f.read()
+        assert "username=admin" in txt and "password=NewBenchSecret42!" in txt
+
+    print("[PASS] mech-studio-passwd --selftest verified PBKDF2-SHA256 hash, unlock & 0640/0600 credentials.")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        description="Set or reset a Mech-Studio :12000 ADMIN password (e.g. sudo mech-studio-passwd admin <password>)."
+    )
+    ap.add_argument("positional", nargs="*", help="[username] <new_password> (defaults username to 'admin' if 1 arg given)")
+    ap.add_argument("--db", default=DEFAULT_DB, help="Path to mech_studio.sqlite")
+    ap.add_argument("--creds-file", default=DEFAULT_CREDS_FILE, help="Path to /etc/mech/studio-admin.credentials")
+    ap.add_argument("--generate", action="store_true", help="Generate a random password if none provided")
+    ap.add_argument("--no-restart", action="store_true", help="Do not restart mech-studio.service")
+    ap.add_argument("--selftest", action="store_true", help="Run isolated self-test suite")
+    args = ap.parse_args()
+
+    if args.selftest:
+        return run_selftest()
+
+    username = "admin"
+    password = ""
+    if len(args.positional) == 1:
+        if args.generate:
+            username = args.positional[0]
+            password = "mech_" + secrets.token_hex(10)
+        else:
+            password = args.positional[0]
+    elif len(args.positional) >= 2:
+        username = args.positional[0]
+        password = args.positional[1]
+    elif args.generate:
+        password = "mech_" + secrets.token_hex(10)
+    else:
+        ap.print_help(sys.stderr)
+        return 1
+
+    return set_studio_password(
+        username=username,
+        password=password,
+        db_path=args.db,
+        etc_creds_path=args.creds_file,
+        restart_service=not args.no_restart,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

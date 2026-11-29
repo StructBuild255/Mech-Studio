@@ -1,0 +1,33 @@
+{
+  "package": "mech-studio",
+  "version": "1.7.2",
+  "role": "core-carrier",
+  "architecture": "amd64",
+  "description": "Mech-Studio Native Dlang PLC Runtime, /dev/shm/mech_gvl v3 Backplane Owner, Declarative Interlocks/FSM/MechScope & Web/Raylib HMI",
+  "systemd_unit": "mech-studio.service",
+  "exec_root": "/usr/lib/mech/mech-studio",
+  "cli_tools": [
+    "/usr/bin/mech-studio-server",
+    "/usr/bin/mech-studio-passwd",
+    "/usr/bin/migrate-opt-studio",
+    "/usr/bin/stamp-motion-bench"
+  ],
+  "config_file": "/etc/mech/studio.conf",
+  "state_dir": "/var/lib/mech/mech-studio",
+  "cartridges": [
+    "/usr/share/mech/cartridges/studio-base.sqlite",
+    "/usr/share/mech/cartridges/motion-bench.sqlite"
+  ],
+  "owned_tag_prefixes": [
+    "SYSTEM.",
+    "GENERAL.",
+    "QUEUE.",
+    "AXIS.",
+    "CYL.",
+    "MOVER.",
+    "LOOP."
+  ],
+  "read_tag_prefixes": [
+    "*"
+  ]
+}

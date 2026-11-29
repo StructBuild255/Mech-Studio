@@ -1,0 +1,1361 @@
+<!-- 6. HAL LAYER & REAL HOST HARDWARE CENTER -->
+<div x-show="activeTab==='hal'"
+  x-data="{
+    halModalOpen: false,
+    allocModalOpen: false,
+    quickBindHw(rtype, ident, role, notes) {
+      allocForm.resource_type = rtype;
+      allocForm.identifier = ident;
+      allocForm.assigned_role = role;
+      allocForm.notes = notes;
+      this.allocModalOpen = true;
+    }
+  }"
+  @keydown.escape.window="halModalOpen=false; allocModalOpen=false"
+  x-cloak class="flex-1 flex flex-col overflow-hidden relative">
+
+  <!-- POPUP MODAL 1: HAL DRIVER INSPECTOR (SIGNATURE, TARGET, LAST OUTPUT & TALL DESCRIPTION) -->
+  <div x-show="halModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="halModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-2xl max-h-[90vh] p-6 space-y-4 shadow-2xl flex flex-col overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider">HAL Driver Inspector</span>
+          <span class="text-xs font-bold text-gh-green" x-text="halForm.name ? `// hal.${halForm.name}` : '// NEW HAL DRIVER'"></span>
+        </div>
+        <button @click="halModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-4 flex-1 flex flex-col">
+        <div class="grid grid-cols-12 gap-3 shrink-0">
+          <div class="col-span-5">
+            <label class="lbl">Driver Function Name (<code class="text-gh-green">hal.*</code>)</label>
+            <input autocomplete="off" spellcheck="false" x-model="halForm.name" :disabled="!canEdit()" placeholder="fn_name" class="inp text-gh-green font-bold">
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Parameter Signature</label>
+            <input autocomplete="off" spellcheck="false" x-model="halForm.signature" :disabled="!canEdit()" placeholder="(pin=0, state=True)" class="inp text-gh-cyan font-bold mono-code">
+          </div>
+          <div class="col-span-3">
+            <label class="lbl">Hardware Target</label>
+            <select x-model="halForm.hw_target" :disabled="!canEdit()" class="inp text-gh-amber font-bold">
+              <option value="HOST_IO">HOST_IO (Local Host)</option>
+              <option value="ETHERNET_NIC">ETHERNET_NIC</option>
+              <option value="SERIAL_UART">SERIAL_UART</option>
+              <option value="HOST_THERMAL">HOST_THERMAL</option>
+              <option value="KARBON_DIO">KARBON_DIO</option>
+              <option value="DELL_EDGE_GPIO">DELL_EDGE_GPIO</option>
+              <option value="P1AM_PLC">P1AM_PLC</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="shrink-0">
+          <label class="lbl">Last Driver Output / Return Value</label>
+          <textarea :value="halForm.last_output || 'READY'" readonly rows="3" class="inp mono-code text-gh-cyan select-text"></textarea>
+        </div>
+
+        <div class="flex-1 flex flex-col">
+          <label class="lbl">Driver Description, Register Map &amp; Hardware Notes</label>
+          <textarea x-model="halForm.description" :disabled="!canEdit()" rows="8" placeholder="Document physical pin numbers, UART baud/framing, network socket protocol, or hardware safety interlocks..." class="inp flex-1 text-gh-muted focus:text-gh-text select-text leading-relaxed"></textarea>
+        </div>
+
+        <div class="flex justify-between items-center pt-3 border-t border-gh-border shrink-0">
+          <div class="flex space-x-2">
+            <button x-show="selHal && canEdit()" @click="askConfirm(`Delete HAL driver '${selHal}'?`, async () => { await apiPost('/api/hal/delete', {name: selHal}); halModalOpen=false; }, 'DELETE HAL DRIVER', 'Delete Driver')" class="px-3 py-1.5 rounded bg-red-500/15 border border-red-500/40 text-gh-coral font-bold text-xs">Delete Driver</button>
+            <button x-show="selHal" @click="apiPost('/api/hal/test', {name: selHal})" class="px-3 py-1.5 rounded bg-blue-600 text-white font-bold text-xs">&#9654; Test HAL Fn</button>
+          </div>
+          <div class="flex space-x-2">
+            <button @click="halModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text text-xs font-bold">Cancel</button>
+            <button x-show="canEdit()" @click="saveHal(); halModalOpen=false" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Save &amp; Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- POPUP MODAL 2: HARDWARE PORT BINDING / ALLOCATION INSPECTOR -->
+  <div x-show="allocModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="allocModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-purple shadow-[0_0_8px_#d2a8ff]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider">Bind Host Port / Hardware Resource</span>
+        </div>
+        <button @click="allocModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-4">
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-4">
+            <label class="lbl">Resource Type</label>
+            <select x-model="allocForm.resource_type" class="inp text-gh-purple font-bold">
+              <option value="ETHERNET_NIC">ETHERNET_NIC</option>
+              <option value="SERIAL_BUS">SERIAL_BUS</option>
+              <option value="TCP_PORT">TCP_PORT</option>
+              <option value="USB_BUS">USB_BUS</option>
+              <option value="GPIO_BANK">GPIO_BANK</option>
+            </select>
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Port / Interface ID</label>
+            <input autocomplete="off" spellcheck="false" x-model="allocForm.identifier" placeholder="eno1 or /dev/ttyS0" class="inp text-gh-cyan font-bold mono-code">
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Assigned System Role</label>
+            <input autocomplete="off" spellcheck="false" x-model="allocForm.assigned_role" placeholder="PRIMARY_LAN" class="inp text-gh-amber uppercase font-bold">
+          </div>
+        </div>
+
+        <div>
+          <label class="lbl">Hardware Wiring, Pinout &amp; Allocation Notes</label>
+          <textarea x-model="allocForm.notes" rows="6" placeholder="Enter physical connector label, subnet info, or connected field equipment..." class="inp text-gh-text select-text leading-relaxed"></textarea>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-2 border-t border-gh-border">
+          <button @click="allocModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted text-xs font-bold">Cancel</button>
+          <button x-show="canEdit()" @click="saveAlloc(); allocModalOpen=false" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">+ Save Port Binding</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- POPUP MODAL 3: + ADD / CONFIGURE I/O CHANNEL (DO / DI / AI / AO + PLUGGABLE DRIVER MODE) -->
+  <div x-show="ioChannelModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="ioChannelModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-2xl p-6 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#79c0ff]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider" x-text="ioChannelEditMode ? `Configure I/O Channel // ${newIoForm.point}` : 'Add Custom I/O Channel (DO / DI / AI / AO)'"></span>
+        </div>
+        <button @click="ioChannelModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-4 text-xs">
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-3">
+            <label class="lbl">Channel Type</label>
+            <select id="new-io-type-sel" x-model="newIoForm.io_type" @change="if(!ioChannelEditMode) onNewIoTypeChange()" class="inp text-gh-amber font-bold">
+              <option value="DO">DO (Digital Output)</option>
+              <option value="DI">DI (Digital Input)</option>
+              <option value="AI">AI (Analog Input)</option>
+              <option value="AO">AO (Analog Output)</option>
+            </select>
+          </div>
+          <div class="col-span-3">
+            <label class="lbl">Channel ID</label>
+            <input autocomplete="off" spellcheck="false" id="new-io-point-inp" x-model="newIoForm.point" :disabled="ioChannelEditMode" placeholder="DO_4" class="inp text-gh-cyan font-bold uppercase mono-code">
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Channel Label / Description</label>
+            <input autocomplete="off" spellcheck="false" id="new-io-label-inp" x-model="newIoForm.label" placeholder="Auxiliary Relay / Sensor" class="inp text-white font-bold">
+          </div>
+          <div class="col-span-2">
+            <label class="lbl">Unit (AI/AO)</label>
+            <input autocomplete="off" spellcheck="false" x-model="newIoForm.unit" placeholder="mA / V / °F" class="inp text-gh-purple font-bold">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-6">
+            <label class="lbl">Pluggable Driver Backend (`driver_mode`)</label>
+            <select id="new-io-driver-sel" x-model="newIoForm.driver_mode" class="inp text-gh-cyan font-bold">
+              <option value="KARBON_DIO">KARBON_DIO (OnLogic Karbon 300 STM32 /dev/ttyACM0)</option>
+              <option value="BECKHOFF_CX2030">BECKHOFF_CX2030 (Beckhoff CX2030 + CX2100-0004 CCAT 0x15ec:0x5000 Side Rail)</option>
+              <option value="DELL_GATEWAY_3001">DELL_GATEWAY_3001 (Dell Edge Gateway 3001 GPIO)</option>
+              <option value="DELL_LATITUDE_7212">DELL_LATITUDE_7212 (Dell Latitude 7212 Rugged Extreme Tablet — Micro-RS232 • Dual Hot-Swap Bat • Bezel Keys)</option>
+              <option value="PANASONIC_FZ_G1">PANASONIC_FZ_G1 (Panasonic Toughpad FZ-G1 MK5 — Bezel A1/A2 • Vol/Rot/Home • Battery/AC • USB Arduino)</option>
+              <option value="ONLOGIC_CL210">ONLOGIC_CL210 (OnLogic CL210 Opto-Isolated DIO)</option>
+              <option value="OPTIPLEX_NODE">OPTIPLEX_NODE (x86_64 Industrial PC / 7212 / FZ-G1 Bus)</option>
+              <option value="FUNCTION_BLOCK">FUNCTION_BLOCK (Native Dlang/C++ Function Block)</option>
+              <option value="HAL_DRIVER">HAL_DRIVER (Compiled Dlang/C++ .so)</option>
+              <option value="FIELD_DEVICE">FIELD_DEVICE (Serial / TCP Command Payload)</option>
+              <option value="LINUX_SYSFS_I2C">LINUX_SYSFS_I2C (gpiochip / sysfs / I2C)</option>
+            </select>
+          </div>
+          <div class="col-span-6">
+            <label class="lbl">Linked Global Variable (`g.*`)</label>
+            <select x-model="newIoForm.mirror_global" class="inp text-gh-green font-bold">
+              <option value="">-- Unbound --</option>
+              <template x-for="g in userGlobals()" :key="'new_io_g_'+(g.family||'GENERAL')+'_'+g.name">
+                <option :value="formatIoGlobalSpec(g)" :selected="newIoForm.mirror_global === formatIoGlobalSpec(g)" x-text="formatIoGlobalSpec(g)"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+
+        <div x-show="['DO','AO'].includes(newIoForm.io_type)" class="grid grid-cols-12 gap-3">
+          <div class="col-span-6">
+            <label class="lbl">Hardware Fail-Safe Policy</label>
+            <select x-model="newIoForm.fail_safe_mode" class="inp text-gh-amber font-bold">
+              <option value="FORCE_OFF">FORCE_OFF (De-Energize 0 on Stop/Stale)</option>
+              <option value="FORCE_ON">FORCE_ON (Energize 1 on Stop/Stale)</option>
+              <option value="HOLD_LAST">HOLD_LAST (Retain Last Value)</option>
+            </select>
+          </div>
+          <div class="col-span-6">
+            <label class="lbl">Watchdog Sensor Tag (`g.*`)</label>
+            <select x-model="newIoForm.watchdog_global" class="inp text-gh-cyan font-bold">
+              <option value="">-- Watch Linked Tag Only --</option>
+              <template x-for="g in userGlobals()" :key="'new_io_wg_'+(g.family||'GENERAL')+'_'+g.name">
+                <option :value="formatIoGlobalSpec(g)" :selected="newIoForm.watchdog_global === formatIoGlobalSpec(g)" x-text="`Watch: ${formatIoGlobalSpec(g)}`"></option>
+              </template>
+            </select>
+          </div>
+        </div>
+
+        <!-- Dynamic Binding Settings by Driver Mode -->
+        <div class="p-3 rounded-xl bg-[#04070b] border border-gh-border space-y-2">
+          <div x-show="['KARBON_DIO','BECKHOFF_CX2030','DELL_GATEWAY_3001','DELL_LATITUDE_7212','PANASONIC_FZ_G1','ONLOGIC_CL210','OPTIPLEX_NODE'].includes(newIoForm.driver_mode)" class="flex items-center space-x-3">
+            <label class="text-gh-muted font-bold w-40 shrink-0">Hardware Terminal:</label>
+            <input autocomplete="off" spellcheck="false" x-model="newIoForm.hw_address" placeholder="/dev/ttyACM0:DO_0 or /dev/gpiochip0:344" class="inp text-gh-cyan font-bold flex-1 mono-code">
+          </div>
+
+          <div x-show="newIoForm.driver_mode==='FUNCTION_BLOCK'" class="flex items-center space-x-3">
+            <label class="text-gh-muted font-bold w-40 shrink-0">Target Function Block:</label>
+            <select x-model="newIoForm.target_block" class="inp text-gh-green font-bold flex-1">
+              <option value="">-- Select Function Block --</option>
+              <template x-for="b in (state.blocks || [])" :key="'new_fb_'+b.name">
+                <option :value="b.name" x-text="`${b.name}(channel_id, state)`"></option>
+              </template>
+            </select>
+          </div>
+
+          <div x-show="newIoForm.driver_mode==='HAL_DRIVER'" class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="lbl">Compiled HAL Driver (.so)</label>
+              <select x-model="newIoForm.target_hal_driver" class="inp text-gh-purple font-bold">
+                <template x-for="h in (state.hal_primitives || [])" :key="'new_hd_'+h.name">
+                  <option :value="h.name" x-text="`hal.${h.name}`"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Exported C/D Function Name</label>
+              <input autocomplete="off" spellcheck="false" x-model="newIoForm.target_hal_fn" placeholder="compute_pid" class="inp text-gh-cyan font-bold">
+            </div>
+          </div>
+
+          <div x-show="newIoForm.driver_mode==='FIELD_DEVICE'" class="grid grid-cols-12 gap-2">
+            <div class="col-span-4">
+              <label class="lbl">Field Device</label>
+              <select x-model="newIoForm.target_device" class="inp text-gh-amber font-bold">
+                <template x-for="d in halFieldDevicesList()" :key="'new_fd_'+d.name">
+                  <option :value="d.name" x-text="`${d.name} (${d.address})`"></option>
+                </template>
+              </select>
+            </div>
+            <div class="col-span-4">
+              <label class="lbl">ON Payload</label>
+              <input autocomplete="off" spellcheck="false" x-model="newIoForm.on_payload" placeholder='{"heater":1}\n' class="inp text-gh-green mono-code">
+            </div>
+            <div class="col-span-4">
+              <label class="lbl">OFF Payload</label>
+              <input autocomplete="off" spellcheck="false" x-model="newIoForm.off_payload" placeholder='{"heater":0}\n' class="inp text-gh-coral mono-code">
+            </div>
+          </div>
+
+          <div x-show="newIoForm.driver_mode==='LINUX_SYSFS_I2C'" class="flex items-center space-x-3">
+            <label class="text-gh-muted font-bold w-40 shrink-0">Linux / I2C Address:</label>
+            <input autocomplete="off" spellcheck="false" x-model="newIoForm.hw_address" placeholder="gpiochip0:4, /sys/class/gpio/gpio504, or i2c-1:0x10:ch0" class="inp text-gh-amber font-bold flex-1 mono-code">
+          </div>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-2 border-t border-gh-border">
+          <button @click="ioChannelModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted text-xs font-bold">Cancel</button>
+          <button id="btn-confirm-add-io" x-show="canEdit()" @click="submitAddIoChannel()" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold" x-text="ioChannelEditMode ? 'Save Channel Configuration' : '+ Create I/O Channel'"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPACT PROFILE & ACTION TOOLBAR FOR POPOUT HAL DRIVER MODE ONLY -->
+  <div x-show="popoutMode==='hal_driver'" class="bg-gh-panel border-b border-gh-border px-4 py-1.5 flex justify-between items-center shrink-0 flex-wrap gap-2">
+    <div class="flex items-center space-x-2 text-xs">
+      <span class="w-2 h-2 rounded-full" :class="selectedHwProfile==='AUTODETECT_LOCAL' ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-gh-purple'"></span>
+      <span class="font-bold text-gh-text uppercase">HAL Driver Editor (hal.*)</span>
+      <span class="text-gh-muted" x-text="`// ${(state.system_hw && (state.system_hw.board_model || (state.system_hw.host_model && state.system_hw.host_model.full_name))) || 'Local Host'}`"></span>
+    </div>
+
+    <div class="flex items-center space-x-2.5">
+      <div class="flex items-center space-x-2 bg-gh-inset border border-gh-steel px-2.5 py-1 rounded-lg">
+        <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+        <span class="text-[10px] font-bold text-gh-muted uppercase tracking-wider">ACTIVE HOST:</span>
+        <span class="text-gh-amber font-extrabold text-xs" x-text="activeHalProfileId()"></span>
+        <button type="button" @click="openApplianceSettingsModal()"
+          class="ml-1 px-2 py-0.5 rounded bg-[#04070b] border border-gh-border hover:border-gh-amber text-[10px] text-gh-cyan hover:text-gh-amber font-bold transition">
+          ⚙ Switch Hardware Profile in Settings
+        </button>
+      </div>
+
+      <template x-if="(state.hal_primitives || []).length > 1">
+        <select @change="const h=(state.hal_primitives||[]).find(x=>x.name===$event.target.value); if(h) selectHal(h)"
+          class="inp py-1 px-2 text-xs text-gh-green font-bold w-44">
+          <template x-for="h in (state.hal_primitives || [])" :key="'sw_hal_'+h.name">
+            <option :value="h.name" :selected="selHal===h.name" x-text="`hal.${h.name}`"></option>
+          </template>
+        </select>
+      </template>
+    </div>
+  </div>
+
+  <!-- SUB-PAGE 4: HAL DRIVER CODE EDITOR (LEFT RAIL + NATIVE .SO FFI STUDIO) -->
+  <div x-show="halSubView==='driver'" class="flex-1 flex overflow-hidden font-mono">
+    <!-- Left Driver Directory Rail (220px) -->
+    <div id="hal-drivers-rail" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+      <div class="px-3 py-2.5 border-b border-gh-border bg-[#070a10] flex items-center justify-between">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">HAL DRIVERS (.SO)</span>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-gh-green font-bold"
+          x-text="(state.hal_primitives || []).length"></span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <template x-for="h in (state.hal_primitives || [])" :key="'rail_hal_' + h.name">
+          <button @click="selectHal(h)"
+            :class="selHal===h.name ? 'bg-emerald-500/15 border-gh-green text-white font-bold shadow-sm' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+            class="hal-driver-rail-item w-full px-3 py-2 rounded-xl border text-left flex flex-col gap-1 transition">
+            <div class="flex items-center justify-between gap-1.5">
+              <div class="flex items-center space-x-1.5 min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0"
+                  :class="h.last_status==='COMPILE_ERROR' ? 'bg-gh-coral' : 'bg-gh-green'"></span>
+                <span class="truncate text-xs font-extrabold text-gh-green" x-text="h.name"></span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[9px] font-bold shrink-0"
+                :class="(h.lang || 'CPP')==='CPP' ? 'text-gh-cyan' : ((h.lang || '')==='DLANG' ? 'text-gh-purple' : 'text-gh-amber')"
+                x-text="(h.lang || 'CPP')==='CPP' ? 'C++ .so' : ((h.lang || '')==='DLANG' ? 'D .so' : 'PY')"></span>
+            </div>
+            <div class="flex items-center justify-between text-[9.5px] text-gh-muted">
+              <span class="truncate" x-text="h.signature || '()'"></span>
+              <span x-show="h.latency_us > 0" class="text-gh-amber font-bold shrink-0" x-text="`${h.latency_us} µs`"></span>
+            </div>
+          </button>
+        </template>
+      </div>
+
+      <div x-show="canEdit()" class="p-2.5 border-t border-gh-border bg-[#070a10] space-y-1.5">
+        <button id="btn-new-hal-dlang" @click="newHal('DLANG')"
+          class="w-full py-2 rounded-xl bg-purple-500/15 border border-purple-500/40 text-gh-purple hover:bg-purple-500/25 font-bold text-xs transition">
+          + New Dlang Driver (.d)
+        </button>
+        <button id="btn-new-hal-cpp" @click="newHal('CPP')"
+          class="w-full py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-gh-green hover:bg-emerald-500/25 font-bold text-xs transition">
+          + New C++17 Driver (.cpp)
+        </button>
+      </div>
+    </div>
+
+    <!-- Right Main Native .SO FFI Compiler & Editor -->
+    <div class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+      <div class="bg-gh-panel border-b border-gh-border px-4 py-2 flex items-center justify-between flex-wrap gap-2 shrink-0">
+        <div class="flex items-center gap-2 flex-1 min-w-[320px] flex-wrap">
+          <div class="flex items-center space-x-1">
+            <span class="text-gh-muted font-bold text-xs">hal.</span>
+            <input autocomplete="off" spellcheck="false" id="hal-driver-name-inp" x-model="halForm.name" :disabled="!canEdit()" placeholder="karbon300_mcu_dio" class="inp w-40 text-gh-green font-bold text-xs">
+          </div>
+          <select id="hal-driver-lang-sel" x-model="halForm.lang" @change="onHalLangChange()" :disabled="!canEdit()" class="inp w-48 text-gh-cyan font-bold text-xs">
+            <option value="DLANG">Dlang (ldc2 -O3 -shared .so)</option>
+            <option value="CPP">C++17 (g++ -O3 -shared .so)</option>
+          </select>
+          <input autocomplete="off" spellcheck="false" id="hal-driver-sig-inp" x-model="halForm.signature" :disabled="!canEdit()" placeholder="(double setpoint, double pv, double kp)" class="inp w-56 text-gh-cyan mono-code text-xs">
+          <select x-model="halForm.hw_target" :disabled="!canEdit()" class="inp w-40 text-gh-amber font-bold text-xs">
+            <option value="KARBON_DIO">KARBON_DIO (STM32 /dev/ttyACM0)</option>
+            <option value="BECKHOFF_CX2030">BECKHOFF_CX2030 (CCAT Side Rail)</option>
+            <option value="NATIVE_FFI_SO">NATIVE_FFI_SO (.so FFI)</option>
+            <option value="SERIAL_UART">SERIAL_UART (OBD/J1850/RS485)</option>
+            <option value="DELL_EDGE_GPIO">DELL_GATEWAY_3001</option>
+            <option value="DELL_LATITUDE_7212">DELL_LATITUDE_7212</option>
+            <option value="PANASONIC_FZ_G1">PANASONIC_FZ_G1</option>
+            <option value="ONLOGIC_CL210">ONLOGIC_CL210</option>
+            <option value="HOST_IO">OPTIPLEX_NODE (Host Audio/DSP)</option>
+            <option value="ETHERNET_NIC">ETHERNET_NIC</option>
+          </select>
+          <input autocomplete="off" spellcheck="false" x-model="halForm.description" :disabled="!canEdit()" placeholder="Driver description..." class="inp flex-1 min-w-[180px] text-xs">
+        </div>
+        <div class="flex items-center space-x-2 shrink-0">
+          <select @change="if($event.target.value) { loadHalSnippet(getHwProfileObj().snippets.find(s=>s.name===$event.target.value)); $event.target.value=''; }" class="inp py-1 px-2 text-[11px] text-gh-green font-bold w-44">
+            <option value="">+ Insert Driver Template</option>
+            <template x-for="snip in (getHwProfileObj().snippets || [])" :key="snip.name">
+              <option :value="snip.name" x-text="snip.desc"></option>
+            </template>
+          </select>
+          <button @click="halModalOpen=true" title="Open HAL Driver Inspector" class="inline-flex items-center justify-center w-8 h-8 rounded border border-gh-steel bg-gh-inset text-gh-cyan hover:border-gh-cyan shrink-0">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Built-In Equipment-Specific Dlang HAL SDK Bar (1-Click Insert Buttons) -->
+      <div id="hal-equipment-sdk-bar" class="bg-[#05080e] border-b border-gh-border px-4 py-2 flex flex-col gap-2 text-xs shrink-0">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center space-x-2 min-w-0 flex-wrap gap-y-1">
+            <span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-[9.5px] font-extrabold text-gh-purple uppercase">Zero-Boilerplate Hardware SDK</span>
+            <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold"
+              :class="['Dell_Latitude_7212','Panasonic_Toughpad_FZG1'].includes(activeEquipmentBoard(halForm.name || selHal)) ? 'bg-amber-500/15 border-amber-500/40 text-gh-amber' : (activeEquipmentBoard(halForm.name || selHal) === 'Dell_Edge_Gateway_3001' ? 'bg-cyan-500/15 border-cyan-500/40 text-gh-cyan' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green')"
+              x-text="equipmentHalProfile(halForm.name || selHal).fullTitle"></span>
+            <span class="text-[10px] text-gh-muted">Click any hardware call below to insert at cursor:</span>
+          </div>
+          <div class="flex items-center space-x-2 shrink-0">
+            <span x-show="halForm.so_size_bytes > 0"
+              class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-bold text-gh-green"
+              x-text="`lib${halForm.name}.so (${(halForm.so_size_bytes/1024).toFixed(1)} KB)`"></span>
+            <span x-show="halForm.latency_us > 0"
+              id="hal-latency-badge"
+              class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[10px] font-extrabold text-gh-amber"
+              x-text="`⚡ ${halForm.latency_us} µs / native FFI call`"></span>
+          </div>
+        </div>
+
+        <!-- Equipment-Specific 1-Click SDK Call Buttons Grouped by Sub-Category -->
+        <div id="hal-sdk-buttons-strip" class="grid grid-cols-1 xl:grid-cols-2 gap-1.5 font-mono">
+          <template x-for="grp in equipmentHalCallGroups(halForm.name || selHal)" :key="'hal_sdk_grp_' + activeEquipmentBoard(halForm.name || selHal) + '_' + grp.id">
+            <div class="px-2.5 py-1.5 rounded-lg bg-[#080d16] border border-gh-border/90 flex items-center flex-wrap gap-1.5">
+              <span class="text-[9.5px] font-extrabold uppercase tracking-wider mr-1 shrink-0"
+                :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                x-text="`${grp.title}:`"></span>
+              <template x-for="call in grp.calls" :key="'hal_sdk_btn_' + activeEquipmentBoard(halForm.name || selHal) + '_' + call.label">
+                <button type="button"
+                  @mousedown.prevent="insertEquipmentHalCall(call, false)"
+                  :title="`${call.desc} — Click to insert: ${call.code}`"
+                  class="hal-sdk-call-btn px-2 py-0.5 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan hover:bg-[#0e1726] text-[10.5px] font-bold transition"
+                  :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                  x-text="call.label"></button>
+              </template>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- CodeMirror Source Editor -->
+      <div class="flex-1 overflow-hidden relative select-text"><textarea id="hal-code-editor"></textarea></div>
+
+      <!-- Native .so Compiler Console & Live ctypes Test Runner -->
+      <div class="bg-[#06090f] border-t border-gh-border flex flex-col shrink-0">
+        <div class="px-4 py-2 flex items-center justify-between flex-wrap gap-3 border-b border-gh-border/70">
+          <div class="flex items-center space-x-2">
+            <button x-show="canEdit() && selHal" @click="askConfirm(`Delete HAL driver '${selHal}'?`, () => apiPost('/api/hal/delete', {name: selHal}))"
+              class="px-3 py-1.5 rounded bg-red-500/10 border border-red-500/30 text-gh-coral hover:bg-red-500/20 font-bold text-xs transition">
+              Delete Driver
+            </button>
+            <span class="text-[11px] font-bold text-gh-cyan" x-text="`Last Output: ${halForm.last_output || 'READY'}`"></span>
+          </div>
+
+          <div class="flex items-center space-x-2 flex-wrap">
+            <div class="flex items-center space-x-1.5 bg-[#04070b] border border-gh-border rounded-lg px-2.5 py-1">
+              <span class="text-[10px] font-bold uppercase text-gh-muted">Test Args:</span>
+              <input autocomplete="off" spellcheck="false" id="hal-test-args-inp" x-model="halTestArgs" placeholder="180.0, 77.9, 1.5"
+                class="bg-transparent border-0 text-xs font-bold text-gh-amber w-36 focus:outline-none">
+            </div>
+            <button id="btn-test-hal-fn" @click="testHalDriver()"
+              class="px-3.5 py-1.5 rounded-lg bg-blue-500/15 border border-blue-500/40 text-gh-cyan hover:bg-blue-500/25 font-bold text-xs transition">
+              &#9654; Test HAL Fn
+            </button>
+            <button id="btn-save-compile-hal" x-show="canEdit()" @click="saveHal()"
+              class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm transition">
+              Save &amp; Compile Driver
+            </button>
+          </div>
+        </div>
+
+        <!-- Compiler Output Console (g++ / .so build status & microsecond benchmark) -->
+        <div id="hal-compiler-console" class="px-4 py-2 bg-[#030508] text-[11px] font-mono text-gh-muted max-h-28 overflow-y-auto whitespace-pre-wrap select-text"
+          x-text="halForm.compiler_output || 'Click [Save & Compile Driver] to compile C++/Dlang source to /opt/MechStudio/.hal_build/lib<name>.so and benchmark via ctypes.CDLL.'"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUB-PAGE 1: DIGITAL I/O & RELAYS (LEFT RAIL + STACKED CHANNEL CARDS)  -->
+  <!-- ===================================================================== -->
+  <div x-show="halSubView==='dio'" class="flex-1 flex overflow-hidden font-mono text-xs">
+    <!-- LEFT CATEGORY RAIL (220px WIDE) -->
+    <div id="dio-category-rail" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+      <div class="px-3 py-2.5 border-b border-gh-border bg-[#070a10] flex items-center justify-between">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">I/O CHANNELS</span>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-gh-green font-bold"
+          x-text="(state.hal_io && state.hal_io.has_gpio_hw) ? 'HW GPIO' : 'VIRTUAL'"></span>
+      </div>
+
+      <!-- Filter Buttons -->
+      <div class="p-2 space-y-1 border-b border-gh-border">
+        <button @click="dioCategoryFilter='ALL'"
+          :class="dioCategoryFilter==='ALL' ? 'bg-blue-500/15 border-gh-cyan text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-cyan shrink-0"></span>
+            <span class="truncate text-xs">All I/O Channels</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold" x-text="halFilteredIoPoints('ALL').length"></span>
+        </button>
+
+        <button id="dio-rail-out" @click="dioCategoryFilter='OUT'"
+          :class="dioCategoryFilter==='OUT' ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-amber shrink-0"></span>
+            <span class="truncate text-xs">Relay Outputs (DO)</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-amber font-bold" x-text="halDoPoints().length"></span>
+        </button>
+
+        <button id="dio-rail-in" @click="dioCategoryFilter='IN'"
+          :class="dioCategoryFilter==='IN' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-green shrink-0"></span>
+            <span class="truncate text-xs">Sensor Inputs (DI)</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-green font-bold" x-text="halDiPoints().length"></span>
+        </button>
+
+        <button id="dio-rail-analog" @click="dioCategoryFilter='ANALOG'"
+          :class="dioCategoryFilter==='ANALOG' ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-purple shrink-0"></span>
+            <span class="truncate text-xs">Analog I/O (AI / AO)</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-purple font-bold" x-text="halAnalogPoints().length"></span>
+        </button>
+      </div>
+
+      <!-- COMPACT HOST HARDWARE SUMMARY CARD IN RAIL -->
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+        <div class="rounded-xl bg-[#04070b] border border-gh-steel p-3 space-y-2.5">
+          <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+            <span class="text-[9.5px] font-extrabold uppercase tracking-wider text-gh-cyan">HOST HARDWARE SUMMARY</span>
+            <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-white leading-snug"
+              x-text="(state.system_hw && (state.system_hw.board_model || (state.system_hw.host_model && state.system_hw.host_model.full_name))) || 'Linux Host'"></div>
+            <div class="text-[10px] text-gh-cyan font-mono mt-0.5"
+              x-text="`${(state.system_hw && state.system_hw.hostname) || 'host'} • ${(state.system_hw && state.system_hw.cpu_arch) || 'linux'}`"></div>
+          </div>
+          <div class="space-y-1.5 pt-1 border-t border-gh-border/60 text-[10.5px]">
+            <div class="flex justify-between">
+              <span class="text-gh-muted">CPU Load:</span>
+              <span class="font-bold text-gh-cyan" x-text="`${(state.host_btop && state.host_btop.cpu_pct) || 0}% (${(state.host_btop && state.host_btop.cpu_cores) || 4}C)`"></span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gh-muted">Thermal:</span>
+              <span class="font-bold text-gh-amber" x-text="`${(state.host_btop && state.host_btop.temp_c) || (state.system_hw && state.system_hw.cpu_temp_c) || 40.0} °C`"></span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gh-muted">Memory:</span>
+              <span class="font-bold text-gh-green" x-text="state.host_btop ? `${state.host_btop.ram_used_gb}/${state.host_btop.ram_total_gb} GB` : 'Active'"></span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gh-muted">Storage:</span>
+              <span class="font-bold text-gh-purple" x-text="state.host_btop ? `${state.host_btop.disk_used_gb}/${state.host_btop.disk_total_gb} GB` : 'Mounted'"></span>
+            </div>
+          </div>
+          <div class="pt-1.5 border-t border-gh-border/60">
+            <div class="text-[9.5px] text-gh-muted uppercase font-bold">GPIO Engine Status</div>
+            <div class="text-[10px] font-bold mt-0.5"
+              :class="(state.hal_io && state.hal_io.has_gpio_hw) ? 'text-gh-green' : 'text-gh-amber'"
+              x-text="(state.system_hw && state.system_hw.gpio_mode) || (state.hal_io && state.hal_io.mode) || 'VIRTUAL_HAL'"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT MAIN AREA: CLEAN STACKED CHANNEL ROWS (MATCHING FUNCTION BLOCKS) -->
+    <div id="hal-do-container" class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+      <div id="hal-di-container" class="hidden"></div>
+      <!-- Top Header Strip -->
+      <div class="px-5 py-3 bg-gh-panel border-b border-gh-border flex items-center justify-between flex-wrap gap-3 shrink-0">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-sm font-extrabold text-white tracking-wider uppercase">DIGITAL I/O &amp; RELAYS DIRECTORY</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-gh-green text-[10.5px] font-bold uppercase"
+              x-text="dioCategoryFilter==='ALL' ? 'ALL CHANNELS (8)' : (dioCategoryFilter==='OUT' ? 'RELAY OUTPUTS (DO_0..3)' : 'SENSOR INPUTS (DI_0..3)')"></span>
+          </div>
+          <div class="text-[11px] text-gh-muted mt-0.5"
+            x-text="`${(state.system_hw && (state.system_hw.board_model || (state.system_hw.host_model && state.system_hw.host_model.full_name))) || 'Local Host'} — Driven by linked PLC Global Variable (g.*) or direct bench simulation`"></div>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <div class="flex items-center space-x-2 bg-gh-inset border border-gh-steel px-2.5 py-1 rounded-lg">
+            <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+            <span class="text-[10px] font-bold text-gh-muted uppercase tracking-wider">ACTIVE HOST:</span>
+            <span class="text-gh-amber font-extrabold text-[11px]" x-text="activeHalProfileId()"></span>
+            <button type="button" @click="openApplianceSettingsModal()"
+              class="ml-1 px-2 py-0.5 rounded bg-[#04070b] border border-gh-border hover:border-gh-amber text-[10px] text-gh-cyan hover:text-gh-amber font-bold transition">
+              ⚙ Switch Hardware Profile in Settings
+            </button>
+          </div>
+          <button x-show="canOperate()" @click="forceHalSafeState()"
+            class="px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-gh-coral hover:bg-red-500/25 font-extrabold text-[11px] shadow-sm transition">
+            ⚠ Force Safe State
+          </button>
+          <button id="btn-add-io-channel" x-show="canEdit()" @click="openAddIoChannelModal()"
+            class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] shadow-sm transition">
+            + Add I/O Channel
+          </button>
+        </div>
+      </div>
+
+      <!-- Stacked Channel Table / Cards -->
+      <div class="flex-1 overflow-y-auto p-5 space-y-5">
+        <!-- RASPBERRY PI 3/4/5 40-PIN PHYSICAL J8 HEADER & SENSOR BUS VISUALIZER -->
+        <div id="rpi-gpio-40pin-visualizer"
+          x-show="activeHalProfileId() === 'RPI_GPIO' || halIoTargetProfile === 'RPI_GPIO' || (state.hal_io && state.hal_io.mode === 'RPI_GPIO')"
+          class="border-2 border-emerald-500/40 rounded-2xl bg-[#090d14] shadow-2xl overflow-hidden font-mono">
+          <!-- Raspberry Pi Emerald Header Bar -->
+          <div class="px-4 py-2.5 bg-gradient-to-r from-[#0e5235] via-[#0a3825] to-[#121824] border-b border-emerald-500/40 flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center space-x-3 flex-wrap gap-y-1">
+              <span class="px-2 py-0.5 rounded bg-emerald-400 text-[#062417] font-black text-xs tracking-widest">RASPBERRY PI 40-PIN J8</span>
+              <span class="text-xs font-extrabold text-white tracking-wider" x-text="rpiStatus().board_model"></span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                :class="rpiStatus().rpi_mode === 'HARDWARE_GPIOCHIP' || rpiStatus().rpi_mode === 'HARDWARE_GPIOMEM' ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green' : 'bg-amber-500/20 border-amber-500/50 text-gh-amber'"
+                x-text="`● ${rpiStatus().chip_dev} (${rpiStatus().chip_label} • ${rpiStatus().rpi_mode})`"></span>
+            </div>
+            <!-- Color Legend -->
+            <div class="flex items-center flex-wrap gap-1.5 text-[9.5px] font-extrabold">
+              <span class="px-1.5 py-0.5 rounded border bg-orange-500/20 text-orange-300 border-orange-500/40">3.3V</span>
+              <span class="px-1.5 py-0.5 rounded border bg-red-500/20 text-red-300 border-red-500/40">5V</span>
+              <span class="px-1.5 py-0.5 rounded border bg-slate-800 text-slate-400 border-slate-600">GND</span>
+              <span class="px-1.5 py-0.5 rounded border bg-blue-500/20 text-blue-300 border-blue-500/40">I2C1</span>
+              <span class="px-1.5 py-0.5 rounded border bg-cyan-500/20 text-cyan-300 border-cyan-500/40">1-Wire</span>
+              <span class="px-1.5 py-0.5 rounded border bg-emerald-500/20 text-emerald-300 border-emerald-500/40">GPIO IN</span>
+              <span class="px-1.5 py-0.5 rounded border bg-amber-500/20 text-amber-300 border-amber-500/40">GPIO OUT</span>
+            </div>
+          </div>
+
+          <div class="p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <!-- LEFT TELEMETRY COLUMN: Pi SoC Thermal (AI_0) & 1-Wire DS18B20 Bus (AI_1..AI_4) -->
+            <div class="xl:col-span-3 space-y-3">
+              <!-- Detected Pi Chip & ABI Card -->
+              <div class="rounded-xl bg-[#0d131d] border border-gh-steel p-3 space-y-2">
+                <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                  <span class="text-[11px] font-extrabold text-white uppercase tracking-wider">GPIO Character Device</span>
+                  <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-gh-green font-bold">&lt;linux/gpio.h&gt;</span>
+                </div>
+                <div class="text-[10.5px] space-y-1 text-gh-muted">
+                  <div class="flex justify-between"><span>Controller:</span><span class="text-white font-bold" x-text="rpiStatus().chip_label"></span></div>
+                  <div class="flex justify-between"><span>Device Node:</span><span class="text-gh-cyan font-bold" x-text="rpiStatus().chip_dev"></span></div>
+                  <div class="flex justify-between"><span>GPIO Lines:</span><span class="text-white font-bold" x-text="`${rpiStatus().chip_lines || 54} lines (BCM 0..27)`"></span></div>
+                  <div class="flex justify-between"><span>Kernel ABI:</span><span class="text-gh-amber font-bold">0xB401 / 0xB403 / 0xB40A</span></div>
+                </div>
+              </div>
+
+              <!-- Pi SoC Core Temp (AI_0) -->
+              <div class="rounded-xl bg-[#0d131d] border border-gh-steel p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-white uppercase tracking-wider">SoC Core Temp (AI_0)</span>
+                  <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-gh-cyan text-[9.5px] font-extrabold">AI_0</span>
+                </div>
+                <div class="flex items-baseline justify-between">
+                  <span class="text-lg font-black text-gh-green" x-text="`${Number(rpiStatus().soc_temp_c || 42.5).toFixed(1)} °C`"></span>
+                  <span class="text-xs font-bold text-gh-muted" x-text="`${Number(rpiStatus().soc_temp_f || 108.5).toFixed(1)} °F`"></span>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-[#05080c] overflow-hidden border border-gh-border">
+                  <div class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-500"
+                    :style="`width: ${Math.min(100, Math.max(5, Number(rpiStatus().soc_temp_c || 42.5)))}%`"></div>
+                </div>
+                <div class="text-[9.5px] text-gh-muted">/sys/class/thermal/thermal_zone0/temp</div>
+              </div>
+
+              <!-- 1-Wire DS18B20 Temperature Sensors (AI_1..AI_4) -->
+              <div class="rounded-xl bg-[#0d131d] border border-gh-steel p-3 space-y-2">
+                <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                  <div>
+                    <div class="text-[11px] font-extrabold text-white uppercase tracking-wider">1-Wire DS18B20 Bus</div>
+                    <div class="text-[9.5px] text-gh-muted">BCM 4 (Pin 7) • /sys/bus/w1/devices/28-*</div>
+                  </div>
+                  <span class="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[9.5px] font-extrabold">AI_1..AI_4</span>
+                </div>
+                <div class="space-y-1.5">
+                  <template x-for="w1 in (rpiStatus().w1_sensors || [])" :key="w1.index">
+                    <div class="px-2.5 py-1.5 rounded-lg bg-[#06090e] border border-gh-border flex items-center justify-between">
+                      <div>
+                        <div class="flex items-center space-x-1.5">
+                          <span class="text-[10px] font-extrabold text-cyan-300" x-text="w1.ai_point"></span>
+                          <span class="text-[10px] font-bold text-white" x-text="w1.sensor_id || 'Unpopulated Slot'"></span>
+                        </div>
+                        <div class="text-[9px] text-gh-muted" x-text="`hal.rpiTempF(${w1.index})`"></div>
+                      </div>
+                      <div class="text-right">
+                        <div class="text-xs font-black" :class="w1.online ? 'text-gh-green' : 'text-gh-muted'"
+                          x-text="w1.online ? `${Number(w1.temp_f).toFixed(1)} °F` : 'OFFLINE'"></div>
+                        <div class="text-[9px] text-gh-muted" x-show="w1.online" x-text="`${Number(w1.temp_c).toFixed(1)} °C`"></div>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <!-- CENTER COLUMN: DUAL-ROW 40-PIN PHYSICAL HEADER DIAGRAM (PIN 1..40 ODD/EVEN) -->
+            <div class="xl:col-span-6 rounded-xl bg-[#0b1018] border border-emerald-500/30 p-3">
+              <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-gh-border">
+                <span class="text-[11px] font-extrabold text-white uppercase tracking-wider">40-Pin Physical Header (Odd Pins Left • Even Pins Right)</span>
+                <span class="text-[10px] text-gh-muted">Click HIGH/LOW to toggle • Select IN_PU / IN_PD / OUT per BCM pin</span>
+              </div>
+              <div class="space-y-1">
+                <template x-for="pair in rpiHeaderRows()" :key="pair.row">
+                  <div class="grid grid-cols-12 gap-1.5 items-center bg-[#06090f] hover:bg-[#0d1420] border border-gh-border/60 rounded-lg px-2 py-1 transition">
+                    <!-- LEFT SIDE: ODD PHYSICAL PIN (1, 3, ..., 39) -->
+                    <div class="col-span-5 flex items-center justify-between space-x-1">
+                      <div class="flex items-center space-x-1 min-w-0">
+                        <template x-if="pair.odd.configurable">
+                          <select @change="setRpiHeaderPinMode(pair.odd, $event.target.value)"
+                            class="bg-[#0b111a] border border-gh-border rounded px-1 py-0.5 text-[9px] font-extrabold text-gh-cyan focus:outline-none">
+                            <option value="IN_PULLUP" :selected="pair.odd.mode === 'IN_PULLUP'">IN_PU</option>
+                            <option value="IN_PULLDOWN" :selected="pair.odd.mode === 'IN_PULLDOWN'">IN_PD</option>
+                            <option value="IN_FLOAT" :selected="pair.odd.mode === 'IN_FLOAT'">FLOAT</option>
+                            <option value="OUT" :selected="pair.odd.mode === 'OUT'">OUT</option>
+                          </select>
+                        </template>
+                        <span x-show="pair.odd.mapped_channel"
+                          class="px-1 py-0.5 rounded bg-[#111927] border border-gh-border text-[9px] font-extrabold text-white shrink-0"
+                          x-text="pair.odd.mapped_channel"></span>
+                        <span class="text-[10px] font-bold text-white truncate" :title="pair.odd.name"
+                          x-text="pair.odd.bcm_pin >= 0 ? `BCM ${pair.odd.bcm_pin}` : pair.odd.name"></span>
+                      </div>
+                      <div class="flex items-center space-x-1 shrink-0">
+                        <span class="px-1.5 py-0.5 rounded border text-[8.5px] font-extrabold uppercase"
+                          :class="rpiPinRoleBadgeClass(pair.odd.role)"
+                          x-text="pair.odd.role"></span>
+                        <template x-if="pair.odd.configurable">
+                          <button type="button" @click="toggleRpiHeaderPin(pair.odd)"
+                            class="px-1.5 py-0.5 rounded text-[9px] font-black border transition"
+                            :class="pair.odd.state ? 'bg-emerald-500/25 border-emerald-400 text-gh-green shadow-[0_0_8px_rgba(16,185,129,0.4)]' : 'bg-[#0b111a] border-gh-border text-gh-muted hover:text-white'"
+                            x-text="pair.odd.state ? 'HIGH' : 'LOW'"></button>
+                        </template>
+                      </div>
+                    </div>
+
+                    <!-- CENTER PHYSICAL PIN HEADER RAIL (ODD PIN # | EVEN PIN #) -->
+                    <div class="col-span-2 flex items-center justify-center space-x-1.5 py-0.5 bg-[#111824] rounded border border-gh-steel">
+                      <span class="w-5 h-5 rounded-full flex items-center justify-center text-[9.5px] font-black border"
+                        :class="pair.odd.state ? 'bg-emerald-500 text-black border-emerald-300' : 'bg-[#070a0f] text-gh-muted border-gh-border'"
+                        x-text="pair.odd.phys_pin"></span>
+                      <span class="w-5 h-5 rounded-full flex items-center justify-center text-[9.5px] font-black border"
+                        :class="pair.even.state ? 'bg-emerald-500 text-black border-emerald-300' : 'bg-[#070a0f] text-gh-muted border-gh-border'"
+                        x-text="pair.even.phys_pin"></span>
+                    </div>
+
+                    <!-- RIGHT SIDE: EVEN PHYSICAL PIN (2, 4, ..., 40) -->
+                    <div class="col-span-5 flex items-center justify-between space-x-1">
+                      <div class="flex items-center space-x-1 shrink-0">
+                        <template x-if="pair.even.configurable">
+                          <button type="button" @click="toggleRpiHeaderPin(pair.even)"
+                            class="px-1.5 py-0.5 rounded text-[9px] font-black border transition"
+                            :class="pair.even.state ? 'bg-emerald-500/25 border-emerald-400 text-gh-green shadow-[0_0_8px_rgba(16,185,129,0.4)]' : 'bg-[#0b111a] border-gh-border text-gh-muted hover:text-white'"
+                            x-text="pair.even.state ? 'HIGH' : 'LOW'"></button>
+                        </template>
+                        <span class="px-1.5 py-0.5 rounded border text-[8.5px] font-extrabold uppercase"
+                          :class="rpiPinRoleBadgeClass(pair.even.role)"
+                          x-text="pair.even.role"></span>
+                      </div>
+                      <div class="flex items-center space-x-1 min-w-0">
+                        <span class="text-[10px] font-bold text-white truncate" :title="pair.even.name"
+                          x-text="pair.even.bcm_pin >= 0 ? `BCM ${pair.even.bcm_pin}` : pair.even.name"></span>
+                        <span x-show="pair.even.mapped_channel"
+                          class="px-1 py-0.5 rounded bg-[#111927] border border-gh-border text-[9px] font-extrabold text-white shrink-0"
+                          x-text="pair.even.mapped_channel"></span>
+                        <template x-if="pair.even.configurable">
+                          <select @change="setRpiHeaderPinMode(pair.even, $event.target.value)"
+                            class="bg-[#0b111a] border border-gh-border rounded px-1 py-0.5 text-[9px] font-extrabold text-gh-cyan focus:outline-none">
+                            <option value="IN_PULLUP" :selected="pair.even.mode === 'IN_PULLUP'">IN_PU</option>
+                            <option value="IN_PULLDOWN" :selected="pair.even.mode === 'IN_PULLDOWN'">IN_PD</option>
+                            <option value="IN_FLOAT" :selected="pair.even.mode === 'IN_FLOAT'">FLOAT</option>
+                            <option value="OUT" :selected="pair.even.mode === 'OUT'">OUT</option>
+                          </select>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- RIGHT TELEMETRY COLUMN: I2C-1 (ADS1115 / AD5593R), Hardware PWM (AO_0..1), & SDK Snippets -->
+            <div class="xl:col-span-3 space-y-3">
+              <!-- /dev/i2c-1 Bus & Analog Channels (AI_5..AI_8) -->
+              <div class="rounded-xl bg-[#0d131d] border border-gh-steel p-3 space-y-2">
+                <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                  <div>
+                    <div class="text-[11px] font-extrabold text-white uppercase tracking-wider">/dev/i2c-1 Analog Bus</div>
+                    <div class="text-[9.5px] text-gh-muted">BCM 2 (SDA) / BCM 3 (SCL) • ADS1115 0x48</div>
+                  </div>
+                  <span class="px-1.5 py-0.5 rounded bg-blue-500/20 border border-blue-500/40 text-blue-300 text-[9.5px] font-extrabold">AI_5..AI_8</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <template x-for="adc in (rpiStatus().i2c_adc || [])" :key="adc.channel">
+                    <div class="p-2 rounded-lg bg-[#06090e] border border-gh-border">
+                      <div class="flex items-center justify-between text-[9.5px] text-gh-muted">
+                        <span class="font-extrabold text-blue-300" x-text="adc.ai_point"></span>
+                        <span x-text="`AIN${adc.channel}`"></span>
+                      </div>
+                      <div class="text-sm font-black text-white mt-0.5" x-text="`${Number(adc.volts || 0).toFixed(2)} V`"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <!-- Hardware PWM Channels (AO_0..AO_1) -->
+              <div class="rounded-xl bg-[#0d131d] border border-gh-steel p-3 space-y-2.5">
+                <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                  <div>
+                    <div class="text-[11px] font-extrabold text-white uppercase tracking-wider">Hardware PWM (AO_0..1)</div>
+                    <div class="text-[9.5px] text-gh-muted" x-text="rpiStatus().pwm_chip_path || '/sys/class/pwm/pwmchip0'"></div>
+                  </div>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[9.5px] font-extrabold">PWM0 / PWM1</span>
+                </div>
+                <template x-for="pwm in (rpiStatus().pwm_channels || [])" :key="pwm.channel">
+                  <div class="p-2.5 rounded-lg bg-[#06090e] border border-gh-border space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[10.5px] font-extrabold text-amber-300"
+                        x-text="`${pwm.ao_point} • PWM${pwm.channel} (BCM ${pwm.bcm_pin} / Pin ${pwm.phys_pin})`"></span>
+                      <span class="text-xs font-black text-white" x-text="`${Number(pwm.duty_pct || 0).toFixed(1)}%`"></span>
+                    </div>
+                    <div class="flex items-center space-x-1">
+                      <button type="button" @click="setRpiPwmDuty(pwm.channel, 0)" class="px-1.5 py-0.5 rounded bg-[#0d131d] border border-gh-border text-[9px] font-bold text-gh-muted hover:text-white">0%</button>
+                      <button type="button" @click="setRpiPwmDuty(pwm.channel, 25)" class="px-1.5 py-0.5 rounded bg-[#0d131d] border border-gh-border text-[9px] font-bold text-gh-muted hover:text-white">25%</button>
+                      <button type="button" @click="setRpiPwmDuty(pwm.channel, 50)" class="px-1.5 py-0.5 rounded bg-[#0d131d] border border-gh-border text-[9px] font-bold text-gh-muted hover:text-white">50%</button>
+                      <button type="button" @click="setRpiPwmDuty(pwm.channel, 75)" class="px-1.5 py-0.5 rounded bg-[#0d131d] border border-gh-border text-[9px] font-bold text-gh-muted hover:text-white">75%</button>
+                      <button type="button" @click="setRpiPwmDuty(pwm.channel, 100)" class="px-1.5 py-0.5 rounded bg-[#0d131d] border border-gh-border text-[9px] font-bold text-gh-muted hover:text-white">100%</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
+              <!-- Dlang SDK Quick Calls Card -->
+              <div class="rounded-xl bg-[#0d131d] border border-gh-steel p-3 space-y-1.5">
+                <div class="text-[11px] font-extrabold text-white uppercase tracking-wider border-b border-gh-border pb-1">Dlang RPi SDK Calls</div>
+                <div class="text-[10px] space-y-1 text-gh-cyan">
+                  <div class="bg-[#06090e] px-2 py-1 rounded border border-gh-border">hal.rpiRead(17)</div>
+                  <div class="bg-[#06090e] px-2 py-1 rounded border border-gh-border">hal.rpiWrite(25, true);</div>
+                  <div class="bg-[#06090e] px-2 py-1 rounded border border-gh-border">hal.rpiMode(17, "IN_PULLUP");</div>
+                  <div class="bg-[#06090e] px-2 py-1 rounded border border-gh-border">hal.rpiPwm(0, 50.0);</div>
+                  <div class="bg-[#06090e] px-2 py-1 rounded border border-gh-border">hal.rpiTempF(0)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BECKHOFF CX2030 + CX2100-0004 VIRTUAL FACEPLATE & SIDE-RAIL BUS INSPECTOR -->
+        <div id="beckhoff-cx2030-faceplate"
+          x-show="activeHalProfileId() === 'BECKHOFF_CX2030' || halIoTargetProfile === 'BECKHOFF_CX2030' || (state.hal_io && state.hal_io.mode === 'BECKHOFF_CX2030')"
+          class="border-2 border-red-500/40 rounded-2xl bg-[#090d14] shadow-2xl overflow-hidden font-mono">
+          <!-- Beckhoff Crimson Header Bar -->
+          <div class="px-4 py-2.5 bg-gradient-to-r from-[#8b1116] via-[#590c11] to-[#121824] border-b border-red-500/40 flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center space-x-3">
+              <span class="px-2 py-0.5 rounded bg-white text-[#8b1116] font-black text-xs tracking-widest">BECKHOFF</span>
+              <span class="text-xs font-extrabold text-white tracking-wider uppercase">CX2030 Embedded PC + CX2100-0004 Power Supply / Display &amp; E-Bus/K-Bus Side Rail</span>
+              <span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase border"
+                :class="beckhoffStatus().ccat_detected ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green' : 'bg-amber-500/20 border-amber-500/50 text-gh-amber'"
+                x-text="beckhoffStatus().ccat_detected ? `● CCAT 0x15ec:0x5000 (${beckhoffStatus().ccat_pci_bdf})` : `● CCAT ${beckhoffStatus().rail_mode} (${beckhoffStatus().rail_state})`"></span>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="text-[10px] text-gh-cyan font-bold"
+                x-text="`EtherCAT 0x88A4 TX:${beckhoffStatus().ecat_tx_frames || 0} RX:${beckhoffStatus().ecat_rx_frames || 0}`"></span>
+              <button type="button" @click="scanBeckhoffSideRail()"
+                class="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-500/50 hover:bg-amber-500/30 text-gh-amber font-extrabold text-[10.5px] transition">
+                ⚡ Scan Side Rail
+              </button>
+            </div>
+          </div>
+
+          <!-- 3-Column DIN-Rail Chassis Layout: Left (CX2030 CPU) | Center (CX2100-0004 LCD & 5-Way Nav) | Right (Snap-On E-Bus/K-Bus Slices) -->
+          <div class="p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+            <!-- 1. LEFT SECTION: CX2030 CPU MODULE -->
+            <div class="xl:col-span-3 rounded-xl bg-[#0d131d] border border-gh-steel p-3.5 flex flex-col justify-between space-y-3">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                  <span class="text-xs font-extrabold text-white tracking-wider">CX2030 CPU</span>
+                  <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/35 text-gh-cyan font-bold">Intel Core i7</span>
+                </div>
+                <!-- Diagnostic LED Strip (PWR, TC, HDD, FB1, FB2) -->
+                <div class="grid grid-cols-5 gap-1.5 pt-1">
+                  <div class="p-1.5 rounded bg-[#05080d] border border-gh-border text-center">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+                    <div class="text-[9px] font-bold text-gh-text mt-1">PWR</div>
+                  </div>
+                  <div class="p-1.5 rounded bg-[#05080d] border border-gh-border text-center">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#79c0ff]"></span>
+                    <div class="text-[9px] font-bold text-gh-text mt-1">TC</div>
+                  </div>
+                  <div class="p-1.5 rounded bg-[#05080d] border border-gh-border text-center">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-400/70"></span>
+                    <div class="text-[9px] font-bold text-gh-muted mt-1">HDD</div>
+                  </div>
+                  <div class="p-1.5 rounded bg-[#05080d] border border-gh-border text-center">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+                    <div class="text-[9px] font-bold text-gh-text mt-1">FB1</div>
+                  </div>
+                  <div class="p-1.5 rounded bg-[#05080d] border border-gh-border text-center">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-gh-muted/30"></span>
+                    <div class="text-[9px] font-bold text-gh-muted mt-1">FB2</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-1 text-[10px] bg-[#06090f] border border-gh-border rounded-lg p-2.5">
+                <div class="flex justify-between"><span class="text-gh-muted">CCAT FPGA:</span><span class="text-gh-cyan font-bold">0x15ec:0x5000</span></div>
+                <div class="flex justify-between"><span class="text-gh-muted">PCIe BDF:</span><span class="text-white font-bold" x-text="beckhoffStatus().ccat_pci_bdf"></span></div>
+                <div class="flex justify-between"><span class="text-gh-muted">BAR0 MMIO:</span><span class="text-gh-purple font-bold truncate max-w-[130px]" x-text="beckhoffStatus().ccat_bar0"></span></div>
+                <div class="flex justify-between"><span class="text-gh-muted">E-Bus Net:</span><span class="text-gh-green font-bold" x-text="beckhoffStatus().ecat_iface"></span></div>
+                <div class="flex justify-between"><span class="text-gh-muted">X001/X002:</span><span class="text-gh-amber font-bold">2× 1000BASE-T</span></div>
+              </div>
+            </div>
+
+            <!-- 2. CENTER SECTION: CX2100-0004 PSU, 2x16 ILLUMINATED LCD & 5-WAY NAV JOYSTICK -->
+            <div class="xl:col-span-5 rounded-xl bg-[#0d131d] border border-gh-steel p-3.5 flex flex-col justify-between space-y-3">
+              <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                <div>
+                  <span class="text-xs font-extrabold text-white tracking-wider">CX2100-0004 PSU &amp; HMI MODULE</span>
+                  <span class="ml-2 text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-gh-green font-bold">24V DC • E-BUS / K-BUS</span>
+                </div>
+                <span class="text-[10px] font-bold"
+                  :class="beckhoffStatus().lcd_custom_override ? 'text-gh-amber' : 'text-gh-cyan'"
+                  x-text="beckhoffStatus().lcd_custom_override ? 'LCD: USER OVERRIDE' : 'LCD: AUTO TELEMETRY'"></span>
+              </div>
+
+              <!-- Illuminated 2x16 Dot-Matrix LCD + 5-Way Nav Joystick & Enter Bar -->
+              <div class="grid grid-cols-12 gap-3 items-center">
+                <!-- Left: 2x16 FSTN Illuminated LCD Screen + 2x4 Power/Bus LEDs -->
+                <div class="col-span-8 space-y-2.5">
+                  <div class="p-3 rounded-xl border-2 shadow-inner"
+                    :class="beckhoffStatus().lcd_backlight ? 'bg-[#a8d838] border-[#6d9618] text-[#111c04] shadow-[0_0_18px_rgba(168,216,56,0.3)]' : 'bg-[#2a3322] border-gh-border text-[#7a8f64]'">
+                    <div class="text-[9px] font-bold uppercase tracking-widest opacity-70 mb-1 flex justify-between">
+                      <span>BECKHOFF CX2100-0004 2×16 FSTN</span>
+                      <span x-text="`NAV: ${beckhoffStatus().nav_key || 'NONE'}`"></span>
+                    </div>
+                    <pre id="beckhoff-lcd-line1" class="font-mono text-base font-black tracking-[0.18em] leading-tight select-all m-0"
+                      x-text="(beckhoffStatus().lcd_line1 || 'MECH STUDIO RT  ').padEnd(16, ' ').slice(0, 16)"></pre>
+                    <pre id="beckhoff-lcd-line2" class="font-mono text-base font-black tracking-[0.18em] leading-tight select-all m-0 mt-0.5"
+                      x-text="(beckhoffStatus().lcd_line2 || 'CX2030 OP   004S').padEnd(16, ' ').slice(0, 16)"></pre>
+                  </div>
+
+                  <!-- CX2100-0004 24V & Bus Status LEDs (Us 24V, Up 24V, L/A, K-BUS RUN, K-BUS ERR) -->
+                  <div class="grid grid-cols-5 gap-1 text-[9px] font-bold">
+                    <div class="px-1.5 py-1 rounded bg-[#06090f] border border-gh-border flex items-center space-x-1">
+                      <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span><span>Us 24V</span>
+                    </div>
+                    <div class="px-1.5 py-1 rounded bg-[#06090f] border border-gh-border flex items-center space-x-1">
+                      <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span><span>Up 24V</span>
+                    </div>
+                    <div class="px-1.5 py-1 rounded bg-[#06090f] border border-gh-border flex items-center space-x-1">
+                      <span class="w-2 h-2 rounded-full bg-gh-green animate-pulse"></span><span>L/A</span>
+                    </div>
+                    <div class="px-1.5 py-1 rounded bg-[#06090f] border border-gh-border flex items-center space-x-1">
+                      <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span><span>E/K RUN</span>
+                    </div>
+                    <div class="px-1.5 py-1 rounded bg-[#06090f] border border-gh-border flex items-center space-x-1">
+                      <span class="w-2 h-2 rounded-full bg-gh-muted/30"></span><span class="text-gh-muted">ERR</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right: Interactive 5-Way `nav` Joystick + `enter` Bar -->
+                <div class="col-span-4 flex flex-col items-center justify-center bg-[#06090f] border border-gh-border rounded-xl p-2.5 space-y-1.5">
+                  <div class="text-[9px] font-extrabold uppercase tracking-wider text-gh-muted">5-WAY NAV KEY</div>
+                  <div class="grid grid-cols-3 gap-1 w-28">
+                    <div></div>
+                    <button type="button" @click="pressBeckhoffNav('UP')" title="Nav UP (▲)"
+                      :class="beckhoffStatus().nav_key === 'UP' ? 'bg-amber-500 text-black border-amber-300' : 'bg-gh-panel text-white border-gh-steel hover:border-gh-cyan'"
+                      class="h-7 rounded border font-black text-xs flex items-center justify-center transition">▲</button>
+                    <div></div>
+                    <button type="button" @click="pressBeckhoffNav('LEFT')" title="Nav LEFT (◄)"
+                      :class="beckhoffStatus().nav_key === 'LEFT' ? 'bg-amber-500 text-black border-amber-300' : 'bg-gh-panel text-white border-gh-steel hover:border-gh-cyan'"
+                      class="h-7 rounded border font-black text-xs flex items-center justify-center transition">◄</button>
+                    <button type="button" @click="pressBeckhoffNav('ENTER')" title="Nav Center Push (ENTER)"
+                      :class="beckhoffStatus().nav_key === 'ENTER' ? 'bg-emerald-500 text-black border-emerald-300' : 'bg-blue-600/30 text-gh-cyan border-blue-500/50 hover:bg-blue-600/50'"
+                      class="h-7 rounded-full border font-black text-[9px] flex items-center justify-center transition">nav</button>
+                    <button type="button" @click="pressBeckhoffNav('RIGHT')" title="Nav RIGHT (►)"
+                      :class="beckhoffStatus().nav_key === 'RIGHT' ? 'bg-amber-500 text-black border-amber-300' : 'bg-gh-panel text-white border-gh-steel hover:border-gh-cyan'"
+                      class="h-7 rounded border font-black text-xs flex items-center justify-center transition">►</button>
+                    <div></div>
+                    <button type="button" @click="pressBeckhoffNav('DOWN')" title="Nav DOWN (▼)"
+                      :class="beckhoffStatus().nav_key === 'DOWN' ? 'bg-amber-500 text-black border-amber-300' : 'bg-gh-panel text-white border-gh-steel hover:border-gh-cyan'"
+                      class="h-7 rounded border font-black text-xs flex items-center justify-center transition">▼</button>
+                    <div></div>
+                  </div>
+                  <button type="button" @click="pressBeckhoffNav('ENTER')" title="Blue Enter Bar"
+                    class="w-28 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-[9.5px] uppercase tracking-widest shadow transition">
+                    enter
+                  </button>
+                </div>
+              </div>
+
+              <!-- Quick 2x16 LCD Write / Reset Bar -->
+              <div class="pt-1 border-t border-gh-border flex items-center gap-1.5 flex-wrap">
+                <input autocomplete="off" spellcheck="false" x-model="beckhoffLcdLine1Input" maxlength="16" placeholder="Line 1 (16 chars)"
+                  class="inp py-1 px-2 text-[11px] font-mono text-gh-green font-bold w-36">
+                <input autocomplete="off" spellcheck="false" x-model="beckhoffLcdLine2Input" maxlength="16" placeholder="Line 2 (16 chars)"
+                  class="inp py-1 px-2 text-[11px] font-mono text-gh-cyan font-bold w-36">
+                <button type="button" @click="sendBeckhoffLcd()"
+                  class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[10px] transition">
+                  Write LCD
+                </button>
+                <button type="button" @click="resetBeckhoffLcd()"
+                  class="px-2 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-muted hover:text-white font-bold text-[10px] transition">
+                  Auto Telemetry
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. RIGHT SECTION: SNAP-ON SIDE-RAIL BUS (E-BUS / K-BUS SLICES) -->
+            <div class="xl:col-span-4 rounded-xl bg-[#0d131d] border border-gh-steel p-3.5 flex flex-col justify-between space-y-2.5">
+              <div class="flex items-center justify-between border-b border-gh-border pb-1.5">
+                <span class="text-xs font-extrabold text-white tracking-wider uppercase">SIDE-RAIL E-BUS / K-BUS SLICES</span>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green text-[10px] font-extrabold"
+                  x-text="`${beckhoffSlices().length} SLICES • ${beckhoffStatus().rail_state || 'OP'}`"></span>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 flex-1">
+                <template x-for="sl in beckhoffSlices()" :key="'bk_sl_' + sl.slot">
+                  <div class="rounded-lg bg-[#06090f] border border-gh-border p-2 flex flex-col justify-between">
+                    <div>
+                      <div class="flex items-center justify-between">
+                        <span class="text-[9px] text-gh-muted font-bold" x-text="`S${sl.slot}`"></span>
+                        <span class="px-1 py-0.2 rounded bg-emerald-500/20 border border-emerald-500/40 text-gh-green text-[8.5px] font-extrabold" x-text="sl.al_state || 'OP'"></span>
+                      </div>
+                      <div class="text-[11px] font-black text-white mt-0.5" x-text="sl.model"></div>
+                      <div class="text-[8.5px] text-gh-cyan font-bold uppercase" x-text="sl.bus_type"></div>
+                    </div>
+
+                    <!-- Channel LED Matrix for Slice -->
+                    <div class="my-2">
+                      <template x-if="(sl.di_ch_count || 0) > 0 || (sl.do_ch_count || 0) > 0">
+                        <div class="grid grid-cols-4 gap-1">
+                          <template x-for="(chVal, cIdx) in (sl.channels || [0,0,0,0,0,0,0,0])" :key="'sl_ch_' + sl.slot + '_' + cIdx">
+                            <div class="p-0.5 rounded bg-[#0c121c] border border-gh-border/70 text-center">
+                              <span class="inline-block w-2 h-2 rounded-full"
+                                :class="chVal ? (sl.do_ch_count > 0 ? 'bg-gh-amber shadow-[0_0_6px_#d29922]' : 'bg-gh-green shadow-[0_0_6px_#3fb950]') : 'bg-gh-muted/25'"></span>
+                              <div class="text-[8px] text-gh-muted" x-text="cIdx + 1"></div>
+                            </div>
+                          </template>
+                        </div>
+                      </template>
+                      <template x-if="(sl.ai_ch_count || 0) > 0">
+                        <div class="space-y-0.5 text-[9px]">
+                          <template x-for="(av, aIdx) in (sl.channels || [0,0,0,0])" :key="'sl_ai_' + sl.slot + '_' + aIdx">
+                            <div class="flex justify-between px-1 py-0.2 rounded bg-[#0c121c]">
+                              <span class="text-gh-muted" x-text="`AI${aIdx}`"></span>
+                              <span class="text-gh-purple font-bold" x-text="`${Number(av || 0).toFixed(1)}V`"></span>
+                            </div>
+                          </template>
+                        </div>
+                      </template>
+                      <template x-if="!sl.di_ch_count && !sl.do_ch_count && !sl.ai_ch_count">
+                        <div class="text-[9px] text-gh-amber font-bold py-2 text-center bg-[#0c121c] rounded border border-gh-border/50">
+                          24V PSU + LCD
+                        </div>
+                      </template>
+                    </div>
+
+                    <div class="text-[8.5px] text-gh-muted truncate border-t border-gh-border/50 pt-1"
+                      x-text="sl.di_ch_count > 0 ? `SHM DI_${sl.di_shm_start}..${sl.di_shm_start + sl.di_ch_count - 1}` : (sl.do_ch_count > 0 ? `SHM DO_${sl.do_shm_start}..${sl.do_shm_start + sl.do_ch_count - 1}` : (sl.ai_ch_count > 0 ? `SHM AI_${sl.ai_shm_start}..${sl.ai_shm_start + sl.ai_ch_count - 1}` : '6-Pin Side Rail'))"></div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel shadow-xl">
+          <table id="hal-dio-directory-table" class="w-full text-left border-collapse">
+            <thead class="bg-[#080c12] text-gh-muted text-[10px] uppercase tracking-wider border-b border-gh-border">
+              <tr>
+                <th class="py-3 px-4 w-[24%]">Channel ID, Label &amp; Type</th>
+                <th class="py-3 px-4 w-[24%]">Driver Mode &amp; Hardware Binding</th>
+                <th class="py-3 px-4 w-[14%]">Linked Global Variable</th>
+                <th class="py-3 px-4 w-[14%]">Fail-Safe Policy &amp; Watchdog</th>
+                <th class="py-3 px-4 w-[11%]">Live State</th>
+                <th class="py-3 px-4 w-[13%] text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gh-border/60">
+              <template x-for="pt in halFilteredIoPoints()" :key="pt.point">
+                <tr :id="`hal-card-${pt.point}`"
+                  :class="pt.state ? (pt.direction==='OUT' ? 'bg-emerald-500/[0.06]' : 'bg-blue-500/[0.06]') : 'hover:bg-white/[0.02]'"
+                  class="transition">
+                  <!-- 1. CHANNEL ID, LABEL & TYPE -->
+                  <td class="py-3 px-4 align-middle">
+                    <div class="flex items-center space-x-2">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0"
+                        :class="pt.state ? (pt.direction==='OUT' ? 'bg-gh-green shadow-[0_0_8px_#3fb950]' : 'bg-gh-cyan shadow-[0_0_8px_#79c0ff]') : 'bg-gh-muted/40'"></span>
+                      <span class="px-2 py-0.5 rounded font-extrabold text-xs border shrink-0"
+                        :class="['AI','AO'].includes(pt.io_type) ? 'bg-purple-500/15 border-purple-500/35 text-gh-purple' : (pt.direction==='OUT' ? 'bg-amber-500/15 border-amber-500/35 text-gh-amber' : 'bg-blue-500/15 border-blue-500/35 text-gh-cyan')"
+                        x-text="pt.point"></span>
+                      <span class="text-xs font-bold text-white truncate max-w-[160px]" x-text="pt.label || pt.description || pt.point"></span>
+                      <span class="text-[9.5px] px-1.5 py-0.5 rounded border font-bold uppercase shrink-0"
+                        :class="['AI','AO'].includes(pt.io_type) ? 'bg-purple-500/10 border-purple-500/30 text-gh-purple' : (pt.direction==='OUT' ? 'bg-amber-500/10 border-amber-500/30 text-gh-amber' : 'bg-blue-500/10 border-blue-500/30 text-gh-cyan')"
+                        x-text="pt.io_type || (pt.direction==='OUT' ? 'DO' : 'DI')"></span>
+                    </div>
+                  </td>
+
+                  <!-- 2. DRIVER MODE & HARDWARE BINDING -->
+                  <td class="py-3 px-4 align-middle">
+                    <div class="flex items-center space-x-2 flex-wrap gap-y-1">
+                      <span class="px-2 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] font-extrabold text-gh-cyan uppercase shrink-0"
+                        x-text="pt.driver_mode || 'KARBON_DIO'"></span>
+                      <select x-show="canEdit()"
+                        :value="pt.pin_mode || (pt.io_type==='AO' ? 'AnalogOut' : (pt.io_type==='AI' ? 'AnalogIn' : (pt.direction==='OUT' ? 'DigitalOut' : 'DigitalIn')))"
+                        @change="setHalPinMode(pt, $event.target.value)"
+                        class="bg-[#04070b] border border-gh-border rounded px-1.5 py-0.5 text-[10px] font-bold text-gh-purple focus:outline-none">
+                        <option value="Disabled">Disabled</option>
+                        <option value="DigitalIn">DigitalIn</option>
+                        <option value="DigitalOut">DigitalOut</option>
+                        <option value="AnalogIn">AnalogIn (0-5V)</option>
+                        <option value="AnalogOut">AnalogOut (0-5V)</option>
+                      </select>
+                      <span class="text-[11px] font-bold text-gh-text font-mono truncate max-w-[160px]"
+                        x-text="pt.pin_label || pt.hw_address || pt.backend || '/dev/ttyACM0'"></span>
+                    </div>
+                  </td>
+
+                  <!-- 3. LINKED GLOBAL VARIABLE -->
+                  <td class="py-3 px-4 align-middle">
+                    <span x-show="pt.mirror_global"
+                      @click="jumpToGlobalFromIo(pt.mirror_global)"
+                      class="inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/35 text-gh-green font-extrabold text-[11px] font-mono cursor-pointer hover:bg-emerald-500/20 transition"
+                      x-text="formatIoGlobalDisplay(pt.mirror_global)"></span>
+                    <span x-show="!pt.mirror_global" class="text-[10.5px] text-gh-muted italic">Unbound</span>
+                  </td>
+
+                  <!-- 4. HARDWARE FAIL-SAFE POLICY & WATCHDOG SENSOR TAG -->
+                  <td class="py-3 px-4 align-middle">
+                    <template x-if="pt.direction==='OUT'">
+                      <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                        <span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber text-[10px] font-bold"
+                          x-text="pt.fail_safe_mode || 'FORCE_OFF'"></span>
+                        <span x-show="pt.watchdog_global"
+                          class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-cyan text-[9.5px] font-bold font-mono"
+                          x-text="`Watch: ${formatIoGlobalDisplay(pt.watchdog_global)}`"></span>
+                        <template x-if="pt.fail_safe_active">
+                          <span class="px-1.5 py-0.5 rounded bg-red-500/20 border border-red-500/50 text-gh-coral text-[9.5px] font-extrabold uppercase"
+                            x-text="`⚠ ${pt.fail_safe_reason || pt.fail_safe_mode}`"></span>
+                        </template>
+                      </div>
+                    </template>
+                    <template x-if="pt.direction!=='OUT'">
+                      <span class="text-[10.5px] text-gh-muted italic">Read-Only Input</span>
+                    </template>
+                  </td>
+
+                  <!-- 5. LIVE STATE -->
+                  <td class="py-3 px-4 align-middle">
+                    <template x-if="['AI','AO'].includes(pt.io_type)">
+                      <span class="inline-flex items-center px-2.5 py-1 rounded-lg border bg-purple-500/15 border-purple-500/40 text-gh-purple text-[11px] font-extrabold"
+                        x-text="`${Number(pt.analog_value || 0).toFixed(2)}${pt.unit ? ' ' + pt.unit : ''}`"></span>
+                    </template>
+                    <template x-if="!['AI','AO'].includes(pt.io_type)">
+                      <span class="inline-flex items-center px-2.5 py-1 rounded-lg border text-[10.5px] font-extrabold uppercase tracking-wider"
+                        :class="pt.state
+                          ? (pt.direction==='OUT' ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green shadow-[0_0_8px_rgba(63,185,80,0.2)]' : 'bg-blue-500/20 border-blue-500/50 text-gh-cyan')
+                          : 'bg-[#04070b] border-gh-border text-gh-muted'"
+                        x-text="pt.direction==='OUT' ? (pt.state ? '● ENERGIZED (1)' : '○ DE-ENERGIZED (0)') : (pt.state ? '● HIGH (1)' : '○ LOW (0)')"></span>
+                    </template>
+                  </td>
+
+                  <!-- 6. ACTIONS -->
+                  <td class="py-3 px-4 align-middle text-right">
+                    <div class="inline-flex items-center justify-end space-x-1.5">
+                      <button :id="`hal-toggle-${pt.point}`"
+                        x-show="canOperate()"
+                        @click="toggleHalIoPoint(pt)"
+                        class="px-2.5 py-1 rounded-lg text-[10.5px] font-bold border transition shadow-sm"
+                        :class="pt.direction==='OUT'
+                          ? (pt.state ? 'bg-red-500/15 border-red-500/40 text-gh-coral hover:bg-red-500/25' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green hover:bg-emerald-500/25')
+                          : (pt.state ? 'bg-amber-500/15 border-amber-500/40 text-gh-amber hover:bg-amber-500/25' : 'bg-blue-500/15 border-blue-500/40 text-gh-cyan hover:bg-blue-500/25')"
+                        x-text="pt.direction==='OUT' ? '⚡ Toggle' : '⚡ Pulse'"></button>
+                      <button :id="`hal-cfg-${pt.point}`"
+                        x-show="canEdit()"
+                        @click="openEditIoChannelModal(pt)"
+                        class="px-2.5 py-1 rounded-lg bg-[#04070b] border border-gh-border hover:border-gh-cyan text-gh-text text-[10.5px] font-bold transition">
+                        ⚙ Configure
+                      </button>
+                      <button :id="`hal-del-${pt.point}`"
+                        x-show="canEdit()"
+                        @click="deleteHalIoPoint(pt)"
+                        title="Delete I/O Channel"
+                        class="px-2 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-gh-coral hover:bg-red-500/25 text-[10.5px] font-bold transition">
+                        ✕
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUB-PAGE 2: HARDWARE MATRIX (LEFT RAIL + STACKED HARDWARE CARDS)      -->
+  <!-- ===================================================================== -->
+  <div x-show="halSubView==='ports'" class="flex-1 flex overflow-hidden font-mono text-xs">
+    <!-- LEFT CATEGORY RAIL (220px WIDE) -->
+    <div id="hw-matrix-rail" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+      <div class="px-3 py-2.5 border-b border-gh-border bg-[#070a10] flex items-center justify-between">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">HARDWARE MATRIX</span>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-gh-cyan font-bold"
+          x-text="hwMatrixItems('ALL').length"></span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <button @click="hwMatrixCategory='ALL'"
+          :class="hwMatrixCategory==='ALL' ? 'bg-blue-500/15 border-gh-cyan text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-cyan shrink-0"></span>
+            <span class="truncate text-xs">All Hardware</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold" x-text="hwMatrixItems('ALL').length"></span>
+        </button>
+
+        <button @click="hwMatrixCategory='NIC'"
+          :class="hwMatrixCategory==='NIC' ? 'bg-blue-500/15 border-gh-cyan text-gh-cyan font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-cyan shrink-0"></span>
+            <span class="truncate text-xs">Network Interfaces</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold" x-text="hwMatrixItems('NIC').length"></span>
+        </button>
+
+        <button @click="hwMatrixCategory='SERIAL'"
+          :class="hwMatrixCategory==='SERIAL' ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-amber shrink-0"></span>
+            <span class="truncate text-xs">Serial &amp; UART Ports</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold" x-text="hwMatrixItems('SERIAL').length"></span>
+        </button>
+
+        <button @click="hwMatrixCategory='USB'"
+          :class="hwMatrixCategory==='USB' ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-purple shrink-0"></span>
+            <span class="truncate text-xs">USB Peripherals</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold" x-text="hwMatrixItems('USB').length"></span>
+        </button>
+
+        <button @click="hwMatrixCategory='TCP'"
+          :class="hwMatrixCategory==='TCP' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-green shrink-0"></span>
+            <span class="truncate text-xs">Active TCP Sockets</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold" x-text="hwMatrixItems('TCP').length"></span>
+        </button>
+
+        <button @click="hwMatrixCategory='BOUND'"
+          :class="hwMatrixCategory==='BOUND' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-green shrink-0"></span>
+            <span class="truncate text-xs">Assigned Port Bindings</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-green font-bold" x-text="(state.allocations || []).length"></span>
+        </button>
+      </div>
+
+      <!-- Rail Footer -->
+      <div class="p-2.5 border-t border-gh-border bg-[#05080d]">
+        <button x-show="canEdit()"
+          @click="allocForm={resource_type:'ETHERNET_NIC', identifier:'', assigned_role:'', notes:''}; allocModalOpen=true"
+          class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+          + Add Port Binding
+        </button>
+      </div>
+    </div>
+
+    <!-- RIGHT MAIN AREA: CLEAN STACKED HARDWARE CARDS / TABLE -->
+    <div class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+      <div class="px-5 py-3 bg-gh-panel border-b border-gh-border flex items-center justify-between flex-wrap gap-3 shrink-0">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="text-sm font-extrabold text-white tracking-wider uppercase">HARDWARE BUS MATRIX DIRECTORY</span>
+            <span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 text-gh-purple text-[10.5px] font-bold uppercase"
+              x-text="hwMatrixCategory"></span>
+          </div>
+          <div class="text-[11px] text-gh-muted mt-0.5"
+            x-text="`Live kernel interface discovery on ${(state.system_hw && (state.system_hw.board_model || (state.system_hw.host_model && state.system_hw.host_model.full_name))) || 'Local Host'} (${(state.system_hw && state.system_hw.hostname) || 'host'})`"></div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <div class="flex items-center space-x-2 bg-gh-inset border border-gh-steel px-2.5 py-1 rounded-lg">
+            <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+            <span class="text-[10px] font-bold text-gh-muted uppercase tracking-wider">ACTIVE HOST:</span>
+            <span class="text-gh-amber font-extrabold text-[11px]" x-text="activeHalProfileId()"></span>
+            <button type="button" @click="openApplianceSettingsModal()"
+              class="ml-1 px-2 py-0.5 rounded bg-[#04070b] border border-gh-border hover:border-gh-amber text-[10px] text-gh-cyan hover:text-gh-amber font-bold transition">
+              ⚙ Switch Hardware Profile in Settings
+            </button>
+          </div>
+          <button x-show="canEdit()"
+            @click="allocForm={resource_type:'ETHERNET_NIC', identifier:'', assigned_role:'', notes:''}; allocModalOpen=true"
+            class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+            + Bind Port Resource
+          </button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5">
+        <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel shadow-xl">
+          <table id="hw-matrix-directory-table" class="w-full text-left border-collapse">
+            <thead class="bg-[#080c12] text-gh-muted text-[10px] uppercase tracking-wider border-b border-gh-border">
+              <tr>
+                <th class="py-3 px-4 w-[28%]">Device / Interface Name</th>
+                <th class="py-3 px-4 w-[26%]">Kernel Path / IP / MAC</th>
+                <th class="py-3 px-4 w-[20%]">Driver / Speed / Link</th>
+                <th class="py-3 px-4 w-[14%]">Bound Role</th>
+                <th class="py-3 px-4 w-[12%] text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gh-border/60">
+              <template x-for="item in hwMatrixItems()" :key="item.key">
+                <tr class="hover:bg-white/[0.02] transition">
+                  <td class="py-3.5 px-4 align-middle">
+                    <div class="flex items-center space-x-2.5">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="item.stateOk ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-gh-muted'"></span>
+                      <div>
+                        <div class="font-bold text-xs text-white" x-text="item.title"></div>
+                        <span class="inline-block mt-1 text-[9.5px] px-1.5 py-0.5 rounded border font-bold uppercase" :class="item.badgeClass" x-text="item.badge"></span>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="py-3.5 px-4 align-middle font-mono text-xs text-gh-cyan" x-text="item.pathInfo"></td>
+                  <td class="py-3.5 px-4 align-middle text-xs text-gh-muted" x-text="item.driverSpeed"></td>
+                  <td class="py-3.5 px-4 align-middle">
+                    <span class="px-2.5 py-1 rounded-lg border text-[10px] font-bold uppercase"
+                      :class="item.boundRole ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green' : 'bg-[#04070b] border-gh-border text-gh-muted'"
+                      x-text="item.boundRole ? `● ${item.boundRole}` : 'UNBOUND'"></span>
+                  </td>
+                  <td class="py-3.5 px-4 align-middle text-right">
+                    <div class="flex items-center justify-end space-x-1.5">
+                      <button x-show="canEdit() && item.category !== 'BOUND'"
+                        @click="quickBindHw(item.rtype, item.ident, item.boundRole || item.defaultRole, item.defaultNotes)"
+                        class="px-3 py-1.5 rounded-lg bg-blue-500/15 border border-blue-500/40 text-gh-cyan hover:bg-blue-500/25 font-bold text-[11px] transition">
+                        + Bind Port
+                      </button>
+                      <button x-show="canEdit() && item.allocId"
+                        @click="apiPost('/api/allocation/delete', {id: item.allocId})"
+                        class="px-2.5 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 text-gh-coral hover:bg-red-500/25 font-bold text-[11px] transition">
+                        Unbind
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
