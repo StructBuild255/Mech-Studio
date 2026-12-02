@@ -1,0 +1,51 @@
+name: Verify Standalone Build, Goldmont ISA & Self-Test Suite
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Ubuntu Standalone LDC2 Build + Goldmont ISA + Self-Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Mech-Studio (Single-Repo Standalone)
+        uses: actions/checkout@v4
+
+      - name: Install LDC2, C++17, SQLite3 & Binutils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ldc g++ libsqlite3-dev sqlite3 binutils
+          ldc2 --version
+          g++ --version
+
+      - name: Verify Vendored Mech-ABI v0.5.4 & ROBDD Manifests (No Sibling Dependency)
+        run: |
+          test ! -d ../Mech-ABI
+          grep -Fxq 'MECH_ABI_VERSION=0.5.4' dlang/vendor/mech_abi/ABI_VERSION
+          (cd dlang/vendor/mech_abi && tail -n +2 ABI_VERSION | sha256sum -c)
+          (cd dlang/source/governance && tail -n 1 BDD_VERIFY_MANIFEST | sha256sum -c)
+
+      - name: Build Mech-Studio, mech-torture & mech-studio-agent Standalone (./build.sh)
+        run: ./build.sh
+
+      - name: Enforce Goldmont SSE4.2 Disassembly Gate (0 AVX/AVX2/BMI/FMA/LZCNT)
+        run: |
+          for BIN in ./mech_studio_server ./bin/mech-torture ./bin/mech-studio-agent; do
+            ISA_HITS="$(objdump -d "$BIN" | grep -Ec '%ymm|%zmm|\b(vmov[a-z0-9]*|vpxor[a-z0-9]*|vxorps|vxorpd|vpadd[a-z0-9]*|vpsub[a-z0-9]*|vpcmpeq[a-z0-9]*|vzeroupper|vzeroall|vfmadd[a-z0-9]*|vfmsub[a-z0-9]*|vfnmadd[a-z0-9]*|vfnmsub[a-z0-9]*|andn|bextr|blsi|blsmsk|blsr|shlx|shrx|sarx|mulx|rorx|bzhi|pdep|pext|lzcnt)\b' || true)"
+            echo "Forbidden ISA instruction count in $BIN: $ISA_HITS"
+            test "$ISA_HITS" -eq 0
+          done
+
+      - name: Run Full Self-Test & Torture Proof Suites
+        run: |
+          ./mech_studio_server --version
+          ./bin/mech-studio-agent --version
+          ./mech_studio_server --selftest
+          ./bin/mech-torture --ci
+          ./bin/mech-torture --hostile-ci

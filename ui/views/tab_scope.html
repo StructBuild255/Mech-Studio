@@ -1,0 +1,175 @@
+<!-- ==========================================================================
+     MECH-STUDIO 1.4.0 — MECHSCOPE 8-CHANNEL 1 kHz LOCK-FREE OSCILLOSCOPE
+     Direct /dev/shm/mech_gvl ShmMechScope Ring Capture + Measurement Cursors
+     100% Offline HTML5 <canvas> + Alpine.js — Zero External URLs
+     ========================================================================== -->
+<div x-show="activeTab === 'scope'" x-cloak class="flex-1 flex flex-col overflow-hidden bg-gh-canvas font-mono text-xs select-none">
+
+  <datalist id="scope-all-tags-datalist">
+    <template x-for="tg in (typeof cpAllAvailableTags === 'function' ? cpAllAvailableTags() : [])" :key="'sc_dl_' + tg">
+      <option :value="tg"></option>
+    </template>
+  </datalist>
+
+  <!-- 1. TOP OSCILLOSCOPE TRIGGER, TIMEBASE & ACQUISITION BAR -->
+  <div class="px-4 py-2.5 bg-[#070b11] border-b border-gh-border flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="font-extrabold text-gh-cyan text-xs uppercase tracking-wider">∿ MechScope 1 kHz</span>
+      <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold"
+        :class="scopeStateBadge().cls" x-text="scopeStateBadge().text"></span>
+      <span class="text-[10.5px] text-gh-muted" x-text="`${scopeSampleRateHz} Hz • ${scopeWindowSamples} pts`"></span>
+    </div>
+
+    <!-- Trigger & Timebase Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex items-center space-x-1">
+        <span class="text-[10px] text-gh-muted uppercase">Mode:</span>
+        <select x-model="scopeTrigMode" @change="applyScopeConfig()" class="inp h-7 w-28 font-bold text-gh-cyan">
+          <option value="FREE_RUN">Free Run</option>
+          <option value="NORMAL">Normal</option>
+          <option value="SINGLE">Single</option>
+        </select>
+      </div>
+
+      <div class="flex items-center space-x-1">
+        <span class="text-[10px] text-gh-muted uppercase">Edge:</span>
+        <select x-model="scopeTrigEdge" @change="applyScopeConfig()" class="inp h-7 w-28 font-bold text-gh-amber">
+          <option value="RISING">↑ Rising</option>
+          <option value="FALLING">↓ Falling</option>
+          <option value="ABOVE">&gt; Above</option>
+          <option value="BELOW">&lt; Below</option>
+          <option value="ON_FAULT">⚡ On Fault</option>
+        </select>
+      </div>
+
+      <div class="flex items-center space-x-1">
+        <span class="text-[10px] text-gh-muted uppercase">Src:</span>
+        <select x-model.number="scopeTrigChan" @change="applyScopeConfig()" class="inp h-7 w-20 font-bold text-white">
+          <template x-for="ch in scopeChannels" :key="'trig_src_' + ch.idx">
+            <option :value="ch.idx" x-text="`CH${ch.idx + 1}`"></option>
+          </template>
+        </select>
+      </div>
+
+      <div x-show="scopeTrigEdge !== 'ON_FAULT'" class="flex items-center space-x-1">
+        <span class="text-[10px] text-gh-muted uppercase">Lvl:</span>
+        <input type="number" step="any" autocomplete="off" x-model.number="scopeTrigLevel" @change="applyScopeConfig()"
+          class="inp h-7 w-20 font-bold text-gh-amber">
+      </div>
+
+      <div class="flex items-center space-x-1.5 px-2 py-1 rounded bg-[#0b1017] border border-gh-border">
+        <span class="text-[10px] text-gh-muted">Pre-Trig:</span>
+        <input type="range" min="10" max="90" step="5" x-model.number="scopePreTrigPct" @change="applyScopeConfig()" class="w-20 accent-cyan-400">
+        <span class="text-[10px] font-bold text-gh-cyan w-8" x-text="`${scopePreTrigPct}%`"></span>
+      </div>
+
+      <div class="flex items-center space-x-1">
+        <span class="text-[10px] text-gh-muted uppercase">Rate:</span>
+        <select x-model.number="scopeDecimate" @change="applyScopeConfig()" class="inp h-7 w-24 font-bold text-gh-green">
+          <option :value="1">1 kHz (1ms)</option>
+          <option :value="2">500 Hz (2ms)</option>
+          <option :value="5">200 Hz (5ms)</option>
+          <option :value="10">100 Hz (10ms)</option>
+          <option :value="20">50 Hz (20ms)</option>
+        </select>
+      </div>
+
+      <div class="flex items-center space-x-1">
+        <span class="text-[10px] text-gh-muted uppercase">Time/Div:</span>
+        <select x-model.number="scopeTimebaseMsPerDiv" @change="requestScopeDraw()" class="inp h-7 w-24 font-bold text-white">
+          <option :value="1">1 ms/div</option>
+          <option :value="2">2 ms/div</option>
+          <option :value="5">5 ms/div</option>
+          <option :value="10">10 ms/div</option>
+          <option :value="20">20 ms/div</option>
+          <option :value="50">50 ms/div</option>
+          <option :value="100">100 ms/div</option>
+        </select>
+      </div>
+
+      <!-- Arm / Stop / Force Trigger Buttons -->
+      <button type="button" @click="armOrStopScope(true, false)"
+        :class="scopeArmed ? 'bg-emerald-600 text-white shadow-[0_0_10px_rgba(16,185,129,0.4)]' : 'bg-[#111823] border border-emerald-500/50 text-gh-green hover:bg-emerald-600/20'"
+        class="h-7 px-3 rounded-lg font-extrabold text-[10.5px] transition">
+        ▶ Arm / Run
+      </button>
+      <button type="button" @click="armOrStopScope(false, false)"
+        class="h-7 px-2.5 rounded-lg bg-[#111823] border border-gh-steel hover:border-gh-coral text-gh-coral font-bold text-[10.5px]">
+        ■ Stop
+      </button>
+      <button type="button" @click="armOrStopScope(true, true)"
+        class="h-7 px-2.5 rounded-lg bg-[#111823] border border-amber-500/40 hover:border-gh-amber text-gh-amber font-bold text-[10.5px]">
+        ⚡ Force Trig
+      </button>
+    </div>
+  </div>
+
+  <!-- 2. MAIN WORKSPACE: CANVAS VIEWER + 8-CHANNEL RACK -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- Left/Center Waveform Canvas & Cursor Readout Bar -->
+    <div class="flex-1 flex flex-col overflow-hidden p-3 space-y-2">
+      <div id="mechscope-canvas-wrap" class="flex-1 rounded-xl border border-gh-steel bg-[#04070c] overflow-hidden relative min-h-[260px]">
+        <canvas id="mechscope-canvas"
+          @mousemove="onScopeCanvasMove($event)"
+          @mouseleave="scopeHoverNormX = -1; scopeHoverNormY = -1; requestScopeDraw()"
+          @click="onScopeCanvasClick($event)"
+          class="w-full h-full block cursor-crosshair"></canvas>
+      </div>
+
+      <!-- Bottom Cursor & Y-Scale Strip -->
+      <div class="px-3 py-2 rounded-xl bg-[#0b1017] border border-gh-border flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center space-x-2">
+          <span class="text-gh-cyan font-extrabold" x-text="scopeCursorReadoutText()"></span>
+          <button x-show="scopeCursorA || scopeCursorB" type="button" @click="clearScopeCursors()"
+            class="px-2 py-0.5 rounded bg-[#111823] border border-gh-steel text-[10px] text-gh-muted hover:text-white font-bold">
+            Clear A/B Cursors
+          </button>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" x-model="scopeAutoScaleY" @change="requestScopeDraw()">
+            <span class="font-bold text-gh-green text-[10.5px]">Auto Y-Scale</span>
+          </label>
+          <template x-if="!scopeAutoScaleY">
+            <div class="inline-flex items-center space-x-1">
+              <span class="text-[10px] text-gh-muted">Min:</span>
+              <input type="number" step="any" autocomplete="off" x-model.number="scopeManualYMin" @input="requestScopeDraw()" class="inp h-6 w-16 text-[10px] font-bold">
+              <span class="text-[10px] text-gh-muted">Max:</span>
+              <input type="number" step="any" autocomplete="off" x-model.number="scopeManualYMax" @input="requestScopeDraw()" class="inp h-6 w-16 text-[10px] font-bold">
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right 8-Channel Tag Picker & Live Readout Rack -->
+    <div class="w-full lg:w-80 bg-[#080c13] border-t lg:border-t-0 lg:border-l border-gh-border p-3 overflow-y-auto space-y-2 shrink-0">
+      <div class="flex items-center justify-between pb-1.5 border-b border-gh-border">
+        <span class="font-extrabold text-white uppercase text-[10.5px]">8-Channel Signal Probes</span>
+        <button type="button" @click="applyScopeConfig()" class="px-2 py-0.5 rounded bg-blue-600/25 border border-blue-500/50 text-gh-cyan font-bold text-[10px]">
+          Bind Tags
+        </button>
+      </div>
+
+      <template x-for="ch in scopeChannels" :key="'sc_ch_card_' + ch.idx">
+        <div class="p-2 rounded-xl bg-[#0b1017] border border-gh-border space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="inline-flex items-center space-x-2 cursor-pointer">
+              <input type="checkbox" x-model="ch.enabled" @change="applyScopeConfig()">
+              <span class="w-2.5 h-2.5 rounded-full" :style="`background:${ch.color}`"></span>
+              <span class="font-extrabold text-[11px]" :style="`color:${ch.color}`" x-text="`CH${ch.idx + 1}`"></span>
+            </label>
+            <span class="font-bold text-[10.5px]" :class="ch.tag && ch.tag.trim().length > 0 ? 'text-gray-200' : 'text-gh-muted'"
+              x-text="ch.enabled && ch.tag && ch.samples.length ? Number(ch.lastVal).toFixed(4) : '(unassigned)'"></span>
+          </div>
+          <input type="text" list="scope-all-tags-datalist" autocomplete="off" spellcheck="false" x-model="ch.tag"
+            @change="ch.enabled = ch.tag.trim().length > 0; applyScopeConfig()"
+            placeholder="(unassigned) — select GVL / AXIS.* tag"
+            class="inp h-7 text-[10.5px] font-bold text-gray-200">
+        </div>
+      </template>
+    </div>
+  </div>
+</div>

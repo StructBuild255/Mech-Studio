@@ -1,0 +1,30 @@
+[Unit]
+Description=Mech-Studio Native Dlang PLC Runtime & /dev/shm/mech_gvl Backplane (v1.2 FHS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mech-studio
+Group=mech
+WorkingDirectory=/usr/lib/mech/mech-studio
+EnvironmentFile=-/etc/mech/studio.conf
+CapabilityBoundingSet=CAP_SYS_NICE CAP_IPC_LOCK
+AmbientCapabilities=CAP_SYS_NICE CAP_IPC_LOCK
+ExecStartPre=+/bin/mkdir -m 0750 -p /run/mech /var/lib/mech/mech-studio /dev/shm/mech_build
+ExecStartPre=+/bin/chown -R mech-studio:mech /var/lib/mech/mech-studio /run/mech /dev/shm/mech_build
+ExecStart=/usr/lib/mech/mech-studio/mech_studio_server --config /etc/mech/studio.conf
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mech/mech-studio /dev/shm -/etc/mech -/run/mech
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mech-studio
+
+[Install]
+WantedBy=multi-user.target

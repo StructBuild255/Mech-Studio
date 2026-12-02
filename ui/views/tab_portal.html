@@ -1,0 +1,445 @@
+<!-- 8. USERS & ACCESS (RBAC, FLEET API KEYS, PERMISSION MATRIX & PAGINATED AUDIT LOG) -->
+<div x-show="activeTab==='portal'" x-cloak class="flex-1 flex flex-col overflow-hidden relative font-mono text-xs">
+
+  <!-- + NEW / EDIT USER MODAL -->
+  <div x-show="adminUserModalOpen" x-cloak @keydown.escape.window="adminUserModalOpen=false"
+    class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6">
+    <div @click.outside="adminUserModalOpen=false"
+      class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-purple shadow-[0_0_8px_#d2a8ff]"></span>
+          <span class="font-bold text-sm uppercase tracking-wider text-gh-text"
+            x-text="adminUserForm.original_username ? `Edit User // @${adminUserForm.original_username}` : 'Create New User Account'"></span>
+        </div>
+        <button @click="adminUserModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-3.5">
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-7">
+            <label class="lbl">Username</label>
+            <input autocomplete="off" spellcheck="false" id="rbac-user-name-inp" x-model="adminUserForm.username" placeholder="e.g. sarah_eng" class="inp font-bold text-gh-cyan">
+          </div>
+          <div class="col-span-5">
+            <label class="lbl">Security Role</label>
+            <select id="rbac-user-role-sel" x-model="adminUserForm.role" class="inp font-bold text-gh-purple">
+              <option value="ADMIN">ADMIN</option>
+              <option value="ENGINEER">ENGINEER</option>
+              <option value="OPERATOR">OPERATOR</option>
+              <option value="VIEWER">VIEWER</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-7">
+            <label class="lbl" x-text="adminUserForm.original_username ? 'Reset Password (leave blank to keep)' : 'Initial Password'"></label>
+            <input id="rbac-user-pass-inp" x-model="adminUserForm.new_password" type="password" placeholder="Enter password..." class="inp font-bold text-gh-text">
+          </div>
+          <div class="col-span-5">
+            <label class="lbl">Max Failed Logins</label>
+            <input autocomplete="off" x-model.number="adminUserForm.max_attempts" type="number" min="1" max="20" class="inp font-bold text-gh-amber">
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between p-3 rounded-lg bg-gh-inset border border-gh-border">
+          <label class="flex items-center space-x-2 cursor-pointer">
+            <input type="checkbox" x-model="adminUserForm.locked" class="w-4 h-4 rounded accent-gh-coral">
+            <span class="text-xs font-bold text-gh-text">Lock Account (Disable Sign-In &amp; Revoke Sessions)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="flex justify-between items-center pt-3 border-t border-gh-border">
+        <div>
+          <button x-show="adminUserForm.original_username && adminUserForm.original_username !== (currentUser && currentUser.username)"
+            @click="deleteAdminUser(); adminUserModalOpen=false"
+            class="px-3 py-1.5 rounded bg-red-500/10 border border-red-500/30 text-gh-coral font-bold text-xs">
+            Delete User
+          </button>
+        </div>
+        <div class="space-x-2">
+          <button @click="adminUserModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted font-bold text-xs">Cancel</button>
+          <button id="rbac-user-save-btn" @click="saveAdminUser(); adminUserModalOpen=false"
+            class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">
+            Save Account
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT CATEGORY RAIL (220px) + MAIN CONTENT AREA ON RIGHT               -->
+  <!-- ===================================================================== -->
+  <div class="flex-1 flex overflow-hidden">
+    <!-- Left Category Rail (220px) -->
+    <div id="portal-category-rail" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+      <div class="px-3 py-2.5 border-b border-gh-border bg-[#070a10] flex items-center justify-between">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">USERS &amp; ACCESS</span>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-gh-purple font-bold">RBAC</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <button id="portal-tab-users" @click="portalSubView='users'"
+          :class="portalSubView==='users' || portalSubView==='profile' || portalSubView==='admin' ? 'bg-purple-500/15 border-gh-purple text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-purple shrink-0"></span>
+            <span class="truncate text-xs">User Accounts</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-purple font-bold" x-text="(state.users || []).length"></span>
+        </button>
+
+        <button id="portal-tab-apikeys" @click="portalSubView='apikeys'"
+          :class="portalSubView==='apikeys' ? 'bg-blue-500/15 border-gh-cyan text-gh-cyan font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-cyan shrink-0"></span>
+            <span class="truncate text-xs">API Keys &amp; Tokens</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold" x-text="(state.api_keys || []).length"></span>
+        </button>
+
+        <button id="portal-tab-roles" @click="portalSubView='roles'"
+          :class="portalSubView==='roles' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-green shrink-0"></span>
+            <span class="truncate text-xs">Role Permissions</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-green font-bold">4</span>
+        </button>
+
+        <button id="portal-tab-audit" @click="portalSubView='audit'"
+          :class="portalSubView==='audit' ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-amber shrink-0"></span>
+            <span class="truncate text-xs">Audit Log</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-amber font-bold" x-text="(state.security_logs || []).length"></span>
+        </button>
+      </div>
+
+      <div class="p-2.5 border-t border-gh-border bg-[#05080d] space-y-1.5">
+        <button id="portal-new-user-btn" x-show="currentUser && currentUser.role==='ADMIN'"
+          @click="newAdminUser(); adminUserModalOpen=true"
+          class="w-full py-2 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow transition">
+          + New User
+        </button>
+        <div class="text-[10px] text-gh-cyan font-bold px-1 truncate" x-text="currentUser ? `@${currentUser.username} (${currentUser.role})` : ''"></div>
+      </div>
+    </div>
+
+    <!-- Right Main Content Area -->
+    <div class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+
+  <!-- ===================================================================== -->
+  <!-- SUB-TAB 1: USER ACCOUNTS DIRECTORY + PERSONAL PREFERENCES             -->
+  <!-- ===================================================================== -->
+  <div x-show="portalSubView==='users' || portalSubView==='profile' || portalSubView==='admin'" class="flex-1 overflow-y-auto p-5 space-y-5">
+
+    <!-- User Directory Table (Admin View) -->
+    <template x-if="currentUser && currentUser.role === 'ADMIN'">
+      <div class="border border-gh-border rounded-xl overflow-hidden bg-gh-panel/50">
+        <div class="px-4 py-3 bg-[#0d131c] border-b border-gh-border flex items-center justify-between">
+          <div>
+            <span class="text-xs font-bold text-gh-purple uppercase tracking-wider">Appliance User Accounts Directory</span>
+            <p class="text-[10.5px] text-gh-muted mt-0.5">PBKDF2-HMAC-SHA256 salted credentials with automatic brute-force lockout protection.</p>
+          </div>
+          <button @click="newAdminUser(); adminUserModalOpen=true"
+            class="px-3 py-1.5 rounded bg-purple-500/15 border border-purple-500/40 text-gh-purple hover:bg-purple-500/25 font-bold text-xs transition">
+            + Add User Account
+          </button>
+        </div>
+
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-[#090d14] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border">
+            <tr>
+              <th class="py-2.5 px-4">Username</th>
+              <th class="py-2.5 px-3">Role</th>
+              <th class="py-2.5 px-3">Last Login</th>
+              <th class="py-2.5 px-3">Account Status</th>
+              <th class="py-2.5 px-3">Failed Attempts</th>
+              <th class="py-2.5 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/50">
+            <template x-for="u in state.users" :key="u.username">
+              <tr class="hover:bg-white/[0.02]">
+                <td class="py-2.5 px-4 font-bold text-gh-cyan" x-text="`@${u.username}`"></td>
+                <td class="py-2.5 px-3">
+                  <span class="px-2 py-0.5 rounded border text-[10px] font-bold"
+                    :class="u.role==='ADMIN' ? 'bg-purple-500/15 border-purple-500/40 text-gh-purple' : (u.role==='ENGINEER' ? 'bg-blue-500/15 border-blue-500/40 text-gh-cyan' : (u.role==='OPERATOR' ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'))"
+                    x-text="u.role"></span>
+                </td>
+                <td class="py-2.5 px-3 text-gh-muted font-mono" x-text="u.last_login || 'NEVER'"></td>
+                <td class="py-2.5 px-3">
+                  <span class="px-2 py-0.5 rounded border text-[10px] font-bold"
+                    :class="u.locked ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green'"
+                    x-text="u.locked ? 'LOCKED' : 'ACTIVE'"></span>
+                </td>
+                <td class="py-2.5 px-3 font-mono text-gh-text" x-text="`${u.failed_attempts || 0} / ${u.max_attempts || 5}`"></td>
+                <td class="py-2.5 px-4 text-right space-x-1.5">
+                  <button x-show="u.locked" @click="unlockUser(u.username)"
+                    class="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold text-[10.5px]">Unlock</button>
+                  <button @click="selectAdminUser(u); adminUserModalOpen=true"
+                    class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px]">Edit / Reset Password</button>
+                  <button x-show="u.username !== (currentUser && currentUser.username)"
+                    @click="selAdminUser = u.username; deleteAdminUser()"
+                    class="px-2 py-1 rounded bg-red-500/10 border border-red-500/30 text-gh-coral font-bold text-[10.5px]">Delete</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </template>
+
+    <!-- Personal Account Preferences & Password Card -->
+    <div class="bg-gh-panel border border-gh-border rounded-xl p-5 space-y-4 max-w-3xl">
+      <div class="text-xs font-bold text-gh-cyan uppercase tracking-wider border-b border-gh-border pb-2">My Personal Workspace Preferences &amp; Password</div>
+      <div x-show="portalForm.msg" class="p-3 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold" x-text="portalForm.msg"></div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="lbl">Interface Color Theme</label>
+          <select id="portal-theme-select" x-model="portalForm.theme" @change="applyThemeDom('dark')" class="inp font-bold text-gh-amber">
+            <option value="dark">Dark Mode (Industrial Obsidian)</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Assigned Security Role</label>
+          <input autocomplete="off" spellcheck="false" :value="currentUser ? currentUser.role : ''" disabled class="inp opacity-70 font-bold text-gh-purple">
+        </div>
+        <div><label class="lbl">Current Password</label><input x-model="portalForm.current_password" type="password" class="inp"></div>
+        <div><label class="lbl">New Password</label><input x-model="portalForm.new_password" type="password" class="inp"></div>
+      </div>
+      <div class="flex justify-end pt-1">
+        <button @click="saveOwnPortal()" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Save My Preferences</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUB-TAB 2: API KEYS & FLEET TOKENS (`X-Mech-Api-Key`)                 -->
+  <!-- ===================================================================== -->
+  <div x-show="portalSubView==='apikeys'" class="flex-1 overflow-y-auto p-5 space-y-4">
+    <!-- Create New API Key Bar -->
+    <div class="p-4 rounded-xl bg-gh-panel border border-gh-border flex items-end justify-between gap-4">
+      <div class="flex-1 grid grid-cols-12 gap-3">
+        <div class="col-span-7">
+          <label class="lbl text-gh-cyan">New Fleet Token / API Key Label</label>
+          <input autocomplete="off" spellcheck="false" id="rbac-apikey-name-inp" x-model="apiKeyForm.name" placeholder="e.g. edge_gateway_3001_rpc" class="inp font-bold text-gh-cyan">
+        </div>
+        <div class="col-span-5">
+          <label class="lbl text-gh-purple">Token Permission Scope (RBAC Role)</label>
+          <select id="rbac-apikey-role-sel" x-model="apiKeyForm.role" class="inp font-bold text-gh-purple">
+            <option value="ADMIN">ADMIN (Full Control + RPC)</option>
+            <option value="ENGINEER">ENGINEER (Code + Config + RPC)</option>
+            <option value="OPERATOR">OPERATOR (Execute Blocks + Setpoints)</option>
+            <option value="VIEWER">VIEWER (Read-Only Status)</option>
+          </select>
+        </div>
+      </div>
+      <button id="rbac-apikey-create-btn" @click="createApiKey()"
+        class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow shrink-0 transition">
+        + Generate `X-Mech-Api-Key` Token
+      </button>
+    </div>
+
+    <!-- Newly Created Token Banner -->
+    <div x-show="lastCreatedApiKey" class="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-between">
+      <div>
+        <div class="text-xs font-bold text-gh-green">New Fleet RPC Token Generated — Copy Now:</div>
+        <code id="rbac-created-token-code" class="text-xs text-gh-text font-mono select-all" x-text="lastCreatedApiKey"></code>
+      </div>
+      <button @click="navigator.clipboard.writeText(lastCreatedApiKey)" class="px-3 py-1 rounded bg-emerald-600 text-white font-bold text-xs">Copy Token</button>
+    </div>
+
+    <!-- API Keys Table -->
+    <div class="border border-gh-border rounded-xl overflow-hidden bg-gh-panel/50">
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-[#090d14] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border">
+          <tr>
+            <th class="py-2.5 px-4">Token Label</th>
+            <th class="py-2.5 px-3">Key Prefix</th>
+            <th class="py-2.5 px-3">Role Scope</th>
+            <th class="py-2.5 px-3">Created By / Date</th>
+            <th class="py-2.5 px-3">Last Used</th>
+            <th class="py-2.5 px-4 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gh-border/50">
+          <template x-for="k in (state.api_keys || [])" :key="k.id">
+            <tr class="hover:bg-white/[0.02]">
+              <td class="py-2.5 px-4 font-bold text-gh-cyan" x-text="k.name"></td>
+              <td class="py-2.5 px-3 font-mono text-gh-amber" x-text="k.key_prefix"></td>
+              <td class="py-2.5 px-3">
+                <span class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-[10px] font-bold text-gh-purple" x-text="k.role"></span>
+              </td>
+              <td class="py-2.5 px-3 text-gh-muted" x-text="`@${k.created_by} • ${k.created_at}`"></td>
+              <td class="py-2.5 px-3 font-mono text-gh-text" x-text="k.last_used || 'NEVER'"></td>
+              <td class="py-2.5 px-4 text-right space-x-1.5">
+                <button @click="navigator.clipboard.writeText(k.key_token)"
+                  class="px-2.5 py-1 rounded bg-blue-500/15 border border-blue-500/40 text-gh-cyan hover:bg-blue-500/25 font-bold text-[10.5px]">Copy Full Key</button>
+                <button @click="revokeApiKey(k.id)"
+                  class="px-2.5 py-1 rounded bg-red-500/10 border border-red-500/30 text-gh-coral hover:bg-red-500/20 font-bold text-[10.5px]">Revoke</button>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUB-TAB 3: ROLE & PERMISSION MATRIX                                   -->
+  <!-- ===================================================================== -->
+  <div x-show="portalSubView==='roles'" class="flex-1 overflow-y-auto p-5">
+    <div class="border border-gh-border rounded-xl overflow-hidden bg-gh-panel/50 max-w-5xl">
+      <div class="px-4 py-3 bg-[#0d131c] border-b border-gh-border">
+        <span class="text-xs font-bold text-gh-green uppercase tracking-wider">Industrial Role-Based Access Control (RBAC) Permission Matrix</span>
+        <p class="text-[10.5px] text-gh-muted mt-0.5">Enforced on every HTTP endpoint and Fleet RPC call by `security_rbac_gate` middleware.</p>
+      </div>
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-[#090d14] text-gh-muted text-[10px] uppercase border-b border-gh-border">
+          <tr>
+            <th class="py-3 px-4">Capability / Subsystem</th>
+            <th class="py-3 px-4 text-center text-gh-purple">ADMIN</th>
+            <th class="py-3 px-4 text-center text-gh-cyan">ENGINEER</th>
+            <th class="py-3 px-4 text-center text-gh-green">OPERATOR</th>
+            <th class="py-3 px-4 text-center text-gh-muted">VIEWER</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gh-border/50 text-xs">
+          <tr>
+            <td class="py-3 px-4 font-bold text-gh-text">View HMI Screens, Live GVL Telemetry &amp; GPS Coordinates</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+          </tr>
+          <tr>
+            <td class="py-3 px-4 font-bold text-gh-text">Trigger HMI Buttons, Toggle PLC RUN/STOP &amp; Run Blocks</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+          </tr>
+          <tr>
+            <td class="py-3 px-4 font-bold text-gh-text">Update Live Setpoints &amp; Invoke Inbound `/api/rpc/call`</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+          </tr>
+          <tr>
+            <td class="py-3 px-4 font-bold text-gh-text">Edit Function Block Code, Typed Parameters &amp; HAL Drivers</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+          </tr>
+          <tr>
+            <td class="py-3 px-4 font-bold text-gh-text">Configure Databases, Fleet RPC Peers, HMI Layout &amp; Geofences</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+          </tr>
+          <tr>
+            <td class="py-3 px-4 font-bold text-gh-text">Manage User Accounts, Generate API Keys &amp; Clear Security Logs</td>
+            <td class="py-3 px-4 text-center text-gh-green font-bold">✓ Allowed</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+            <td class="py-3 px-4 text-center text-gh-coral font-bold">✕ Denied</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SUB-TAB 4: SECURITY & RPC AUDIT LOG (FILTERABLE + 50/PAGE PAGINATION) -->
+  <!-- ===================================================================== -->
+  <div x-show="portalSubView==='audit'" class="flex-1 flex flex-col overflow-hidden p-5 gap-3">
+    <!-- Filter & Search Controls Bar -->
+    <div class="p-3 rounded-xl bg-gh-panel border border-gh-border flex items-center justify-between gap-3 flex-wrap shrink-0">
+      <div class="flex items-center space-x-2">
+        <button @click="auditCategoryFilter='ALL'; auditPage=1"
+          :class="auditCategoryFilter==='ALL' ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-bold' : 'bg-gh-inset border-gh-border text-gh-muted'"
+          class="px-3 py-1 rounded border text-[11px] transition">All Events</button>
+        <button @click="auditCategoryFilter='LOGINS'; auditPage=1"
+          :class="auditCategoryFilter==='LOGINS' ? 'bg-emerald-500/20 border-gh-green text-gh-green font-bold' : 'bg-gh-inset border-gh-border text-gh-muted'"
+          class="px-3 py-1 rounded border text-[11px] transition">Logins</button>
+        <button @click="auditCategoryFilter='RPC'; auditPage=1"
+          :class="auditCategoryFilter==='RPC' ? 'bg-purple-500/20 border-gh-purple text-gh-purple font-bold' : 'bg-gh-inset border-gh-border text-gh-muted'"
+          class="px-3 py-1 rounded border text-[11px] transition">RPC Calls</button>
+        <button @click="auditCategoryFilter='CONFIG'; auditPage=1"
+          :class="auditCategoryFilter==='CONFIG' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold' : 'bg-gh-inset border-gh-border text-gh-muted'"
+          class="px-3 py-1 rounded border text-[11px] transition">Config Changes</button>
+      </div>
+
+      <div class="flex items-center space-x-2">
+        <input autocomplete="off" spellcheck="false" id="audit-search-inp" x-model="auditSearchQuery" @input="auditPage=1"
+          placeholder="Search user, event, block or IP..."
+          class="inp py-1 px-3 w-64 text-xs">
+        <button x-show="currentUser && currentUser.role==='ADMIN'" @click="clearSecurityAuditLogs()"
+          class="px-3 py-1 rounded bg-red-500/15 border border-red-500/40 text-gh-coral hover:bg-red-500/25 font-bold text-[11px] transition">
+          Clear Old Logs
+        </button>
+      </div>
+    </div>
+
+    <!-- Paginated Audit Log Table (Max 50 rows per page) -->
+    <div class="flex-1 overflow-y-auto border border-gh-border rounded-xl bg-gh-panel/40">
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-[#090d14] text-gh-muted text-[9.5px] uppercase border-b border-gh-border sticky top-0 z-10">
+          <tr>
+            <th class="py-2.5 px-4 w-44">Timestamp</th>
+            <th class="py-2.5 px-3 w-36">Identity</th>
+            <th class="py-2.5 px-3 w-40">Event Type</th>
+            <th class="py-2.5 px-4">Audit Details</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gh-border/50">
+          <template x-for="sl in paginatedSecurityLogs()" :key="sl.id">
+            <tr class="hover:bg-white/[0.02]">
+              <td class="py-2 px-4 text-gh-muted font-mono" x-text="sl.timestamp"></td>
+              <td class="py-2 px-3 font-bold text-gh-cyan" x-text="`@${sl.username}`"></td>
+              <td class="py-2 px-3">
+                <span class="px-2 py-0.5 rounded border text-[10px] font-bold"
+                  :class="sl.event_type.includes('FAIL') || sl.event_type.includes('LOCK') ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : (sl.event_type.includes('RPC') ? 'bg-purple-500/15 border-purple-500/40 text-gh-purple' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green')"
+                  x-text="sl.event_type"></span>
+              </td>
+              <td class="py-2 px-4 text-gh-text font-mono text-[11px]" x-text="sl.details"></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination Footer -->
+    <div class="px-4 py-2 rounded-xl bg-gh-panel border border-gh-border flex items-center justify-between shrink-0">
+      <span class="text-[11px] text-gh-muted"
+        x-text="`Showing ${paginatedSecurityLogs().length} of ${filteredSecurityLogs().length} matching events (Limit 50 rows / page)`"></span>
+      <div class="flex items-center space-x-2">
+        <button @click="if(auditPage > 1) auditPage--" :disabled="auditPage <= 1"
+          class="px-3 py-1 rounded bg-gh-inset border border-gh-border text-gh-text disabled:opacity-40 font-bold text-[11px]">
+          &#8592; Prev
+        </button>
+        <span class="text-xs font-bold text-gh-cyan" x-text="`Page ${auditPage} of ${auditTotalPages()}`"></span>
+        <button @click="if(auditPage < auditTotalPages()) auditPage++" :disabled="auditPage >= auditTotalPages()"
+          class="px-3 py-1 rounded bg-gh-inset border border-gh-border text-gh-text disabled:opacity-40 font-bold text-[11px]">
+          Next &#8594;
+        </button>
+      </div>
+    </div>
+  </div>
+
+    </div>
+  </div>
+</div>

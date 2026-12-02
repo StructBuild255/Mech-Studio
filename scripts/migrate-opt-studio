@@ -1,0 +1,19 @@
+#!/bin/sh
+# Idempotent Legacy /opt/Mech-Studio -> /var/lib/mech/mech-studio Cutover Helper (Pure POSIX /bin/sh -> Native Dlang)
+set -eu
+
+if [ -n "${MECH_STUDIO_BIN:-}" ] && [ -x "${MECH_STUDIO_BIN}" ]; then
+    exec "${MECH_STUDIO_BIN}" --cli-migrate-opt "$@"
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "${SCRIPT_DIR}/../mech_studio_server" ]; then
+    exec "${SCRIPT_DIR}/../mech_studio_server" --cli-migrate-opt "$@"
+fi
+
+if [ -x /usr/lib/mech/mech-studio/mech_studio_server ]; then
+    exec /usr/lib/mech/mech-studio/mech_studio_server --cli-migrate-opt "$@"
+fi
+
+echo "[FATAL] mech_studio_server binary not found." >&2
+exit 1

@@ -1,0 +1,706 @@
+<!-- ==========================================================================
+     MECH-STUDIO 1.4.0 — SEQUENCE & SAFETY INTERLOCK CONTROL-PLANE WORKBENCH
+     Sub-view A: 2D Cause-and-Effect Safety Interlock Matrix
+     Sub-view B: Tabular State Sequence Sheet + Live Flight Recorder
+     100% Offline HTML5 + Alpine.js — Zero External Dependencies
+     ========================================================================== -->
+<div x-show="activeTab === 'sequences'" x-cloak class="flex-1 flex flex-col overflow-hidden bg-gh-canvas font-mono text-xs select-none">
+
+  <!-- Shared Datalist of all GVL / Axis / Motion Tags -->
+  <datalist id="cp-all-tags-datalist">
+    <template x-for="tg in cpAllAvailableTags()" :key="'cp_dl_' + tg">
+      <option :value="tg"></option>
+    </template>
+  </datalist>
+
+  <!-- 1. HIGH-VISIBILITY AMBER STRIPED BANNER WHEN SIM_MODE IS ACTIVE -->
+  <div x-show="cpSimMode || (state && state.sim_mode)" x-cloak
+    style="background: repeating-linear-gradient(-45deg, rgba(217,119,6,0.22), rgba(217,119,6,0.22) 12px, rgba(15,23,42,0.92) 12px, rgba(15,23,42,0.92) 24px);"
+    class="px-4 py-2 border-b-2 border-amber-500/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center space-x-2.5">
+      <span class="px-2 py-0.5 rounded bg-amber-500 text-black font-extrabold text-[10.5px] uppercase tracking-wider shadow">SIM DRY-RUN ACTIVE</span>
+      <span class="text-amber-200 font-bold text-[11px]">Physical EtherCAT &amp; Local 24V/48V Hardware Outputs are Clamped Safe-Off — Virtual Backplane Physics Running</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="text-[10px] text-amber-300 font-bold uppercase mr-1">Virtual Switches:</span>
+      <template x-for="vt in simWatchedTags" :key="'sim_pill_' + vt">
+        <button type="button" @click="toggleVirtualSignalPill(vt)"
+          :class="simTagLiveBool(vt) ? 'bg-emerald-500/25 border-emerald-400 text-gh-green font-extrabold shadow-[0_0_8px_rgba(34,197,94,0.3)]' : 'bg-[#090d14] border-amber-500/40 text-amber-200/80 hover:border-amber-400'"
+          class="h-6 px-2 rounded-md border text-[10px] flex items-center space-x-1 transition">
+          <span class="w-1.5 h-1.5 rounded-full" :class="simTagLiveBool(vt) ? 'bg-gh-green' : 'bg-gray-500'"></span>
+          <span x-text="vt"></span>
+          <span class="opacity-80" x-text="simTagLiveBool(vt) ? '=1' : '=0'"></span>
+        </button>
+      </template>
+      <div class="inline-flex items-center space-x-1 ml-1">
+        <input type="text" list="cp-all-tags-datalist" autocomplete="off" spellcheck="false" x-model="simInjectTag" placeholder="DI.ClampClosed"
+          class="h-6 w-32 px-2 rounded bg-[#06090e] border border-amber-500/40 text-[10px] text-white font-bold">
+        <input type="text" autocomplete="off" spellcheck="false" x-model="simInjectVal" @keydown.enter.prevent="injectCustomSimSignal()" placeholder="1"
+          class="h-6 w-12 px-1.5 rounded bg-[#06090e] border border-amber-500/40 text-[10px] text-gh-amber font-bold text-center">
+        <button type="button" @click="injectCustomSimSignal()"
+          class="h-6 px-2 rounded bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-[10px]">Inject</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. TOP COMMAND BAR: SUB-VIEW TABS + LIVE HW / SIM SWITCH + STAGE & DEPLOY -->
+  <div class="px-4 py-2.5 bg-[#070b11] border-b border-gh-border flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center space-x-2">
+      <button type="button" @click="seqSubView = 'matrix'"
+        :class="seqSubView === 'matrix' ? 'bg-red-500/20 border-red-400 text-gh-coral font-extrabold shadow-[0_0_10px_rgba(248,113,113,0.18)]' : 'bg-[#0b1017] border-gh-steel text-gh-muted hover:text-white'"
+        class="h-8 px-3 rounded-lg border flex items-center space-x-1.5 transition">
+        <span>⊞</span>
+        <span>2D Safety Interlock Matrix</span>
+        <span class="px-1.5 py-0.2 rounded bg-black/40 text-[9.5px]" x-text="cpInterlocks.length"></span>
+      </button>
+
+      <button type="button" @click="seqSubView = 'fsm'"
+        :class="seqSubView === 'fsm' ? 'bg-emerald-500/20 border-emerald-400 text-gh-green font-extrabold shadow-[0_0_10px_rgba(52,211,153,0.18)]' : 'bg-[#0b1017] border-gh-steel text-gh-muted hover:text-white'"
+        class="h-8 px-3 rounded-lg border flex items-center space-x-1.5 transition">
+        <span>▤</span>
+        <span>State Sequence Sheet &amp; Flight Log</span>
+        <span class="px-1.5 py-0.2 rounded bg-black/40 text-[9.5px]" x-text="cpMachines.length"></span>
+      </button>
+
+      <button type="button" @click="switchTab('scope')"
+        class="h-8 px-2.5 rounded-lg bg-[#0b1017] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold flex items-center space-x-1 transition"
+        title="Open 8-Channel 1 kHz MechScope Oscilloscope">
+        <span>∿</span>
+        <span>MechScope 1 kHz →</span>
+      </button>
+    </div>
+
+    <div class="flex items-center space-x-2">
+      <!-- LIVE HW / SIM DRY-RUN Segmented Mode Switch -->
+      <div class="inline-flex rounded-lg bg-[#04070b] border border-gh-steel p-0.5 h-8">
+        <button type="button" @click="toggleSimMode(false)"
+          :class="!cpSimMode ? 'bg-emerald-600 text-white font-extrabold shadow' : 'text-gh-muted hover:text-white font-semibold'"
+          class="px-2.5 rounded-md text-[10.5px] transition">
+          LIVE HW
+        </button>
+        <button type="button" @click="toggleSimMode(true)"
+          :class="cpSimMode ? 'bg-amber-500 text-black font-extrabold shadow' : 'text-gh-muted hover:text-gh-amber font-semibold'"
+          class="px-2.5 rounded-md text-[10.5px] transition">
+          SIM DRY-RUN
+        </button>
+      </div>
+
+      <button x-show="canEdit()" type="button" @click="cpLoadClampCutStarter()"
+        class="h-8 px-2.5 rounded-lg bg-[#0b1017] border border-gh-steel hover:border-gh-purple text-gh-purple font-bold text-[10.5px] transition"
+        title="Populate starter Saw Clamp -> Move Backstop -> Cut -> Retract sequence &amp; safety interlocks">
+        + Starter Template
+      </button>
+
+      <button x-show="cpTripCount > 0 || Object.values(cpLiveInterlockMap).some(v => v.latched)"
+        type="button" @click="resetLatchedInterlocksNow()"
+        class="h-8 px-2.5 rounded-lg bg-red-600/25 border border-red-400 hover:bg-red-600/40 text-gh-coral font-extrabold text-[10.5px] transition">
+        ↺ Reset Latches
+      </button>
+
+      <button x-show="canEdit()" type="button" @click="openControlPlaneStageModal()"
+        :class="cpDirty ? 'bg-blue-600 hover:bg-blue-500 border-blue-400 text-white shadow-[0_0_12px_rgba(59,130,246,0.4)]' : 'bg-[#0b1017] hover:border-gh-cyan border-gh-steel text-gh-cyan'"
+        class="h-8 px-3.5 rounded-lg border font-extrabold text-[11px] flex items-center space-x-1.5 transition">
+        <span>⚡</span>
+        <span x-text="cpDirty ? 'Stage & Deploy *' : 'Stage & Deploy'"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3. ZERO-MYSTERY LIVE SPOTLIGHT STRIP -->
+  <div class="px-4 py-2 bg-[#05080d] border-b border-gh-border flex flex-wrap items-center justify-between gap-2 shrink-0">
+    <template x-if="cpSpotlights.length === 0">
+      <div class="flex items-center space-x-2 text-[11px] text-gh-muted">
+        <span class="w-2 h-2 rounded-full bg-gh-green"></span>
+        <span class="font-bold text-gh-green">SPOTLIGHT NOMINAL:</span>
+        <span>Zero active safety interlock inhibits or sequence stalls.</span>
+      </div>
+    </template>
+    <div x-show="cpSpotlights.length > 0" class="flex flex-wrap items-center gap-2 w-full">
+      <template x-for="sp in cpSpotlights" :key="'sp_bar_' + sp.slot">
+        <div :class="sp.mode === 3 || sp.mode === 4
+            ? 'bg-red-950/60 border-red-500/70 text-red-200'
+            : (sp.mode === 2 ? 'bg-amber-950/50 border-amber-500/60 text-amber-200' : 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200')"
+          class="px-3 py-1.5 rounded-lg border flex items-center space-x-2.5 text-[11px] font-bold flex-1 min-w-[280px]">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0"
+            :class="sp.mode === 3 || sp.mode === 4 ? 'bg-red-400 animate-ping' : (sp.mode === 2 ? 'bg-amber-400 animate-pulse' : 'bg-emerald-400')"></span>
+          <span class="truncate" x-text="sp.banner_text"></span>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       SUB-VIEW A: 2D CAUSE-AND-EFFECT SAFETY INTERLOCK MATRIX
+       ======================================================================== -->
+  <div x-show="seqSubView === 'matrix'" class="flex-1 overflow-y-auto p-4 space-y-4">
+
+    <!-- Top Plain-English Explanation Strip -->
+    <div class="px-4 py-3 rounded-xl bg-red-950/25 border border-red-500/40 flex items-center gap-3 text-[11.5px] text-gray-200 leading-relaxed">
+      <span class="px-2 py-0.5 rounded bg-red-500/20 border border-red-400/50 text-gh-coral font-extrabold text-[10px] uppercase shrink-0">1 kHz Safety Layer</span>
+      <span>Master Hardware Interlocks: Evaluated every 1 ms AFTER all Function Blocks and Sequences. Any tripped sensor/guard condition below immediately forces its target actuator or axis to its Safe Value.</span>
+    </div>
+
+    <!-- Matrix Quick-Add Row / Column Bar -->
+    <div class="p-3 rounded-xl bg-[#0b1017] border border-gh-border flex flex-wrap items-end justify-between gap-3">
+      <div class="flex flex-wrap items-end gap-2">
+        <div>
+          <label class="lbl">Trigger Condition (Guard / Sensor / Fault)</label>
+          <select :value="cpNewCauseTag" @change="cpSelectNewCauseTag($event.target.value)" :disabled="!canEdit()"
+            class="inp h-8 w-56 font-bold text-gh-coral">
+            <option value="">-- Pick Guard / Sensor / Fault --</option>
+            <template x-for="tg in cpCauseTagOptions(cpNewCauseTag)" :key="'new_c_' + tg">
+              <option :value="tg" :selected="cpNewCauseTag === tg" x-text="tg"></option>
+            </template>
+            <option value="__CUSTOM__">+ Enter Custom Tag...</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">When</label>
+          <select x-model="cpNewCauseOp" class="inp h-8 w-20 font-bold text-gh-cyan">
+            <option value="==">==</option>
+            <option value="!=">!=</option>
+            <option value=">">&gt;</option>
+            <option value=">=">&gt;=</option>
+            <option value="<">&lt;</option>
+            <option value="<=">&lt;=</option>
+            <option value="STALE">STALE</option>
+            <option value="FAULT">FAULT</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Trip Value</label>
+          <input type="number" step="any" autocomplete="off" x-model.number="cpNewCauseVal" class="inp h-8 w-20 font-bold text-gh-amber">
+        </div>
+        <button type="button" @click="cpAddCauseRow()" :disabled="!canEdit()"
+          class="h-8 px-3 rounded-lg bg-[#111823] border border-gh-steel hover:border-gh-coral text-gh-coral font-bold">
+          + Add Trigger Row
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-end gap-2">
+        <div>
+          <label class="lbl">Forced Safe Output (Axis / Valve / Coil)</label>
+          <select :value="cpNewEffectCol" @change="cpSelectNewEffectCol($event.target.value)" :disabled="!canEdit()"
+            class="inp h-8 w-64 font-bold text-gh-cyan">
+            <option value="">-- Pick Axis / Valve / Coil --</option>
+            <template x-for="eff in cpEffectTargetOptions(cpNewEffectCol)" :key="'new_e_' + eff">
+              <option :value="eff" :selected="cpNewEffectCol === eff" x-text="eff"></option>
+            </template>
+            <option value="__CUSTOM__">+ Enter Custom Tag...</option>
+          </select>
+        </div>
+        <button type="button" @click="cpAddEffectColumn()" :disabled="!canEdit()"
+          class="h-8 px-3 rounded-lg bg-[#111823] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold">
+          + Add Safe Output Column
+        </button>
+      </div>
+    </div>
+
+    <!-- 2D Cause-and-Effect Intersection Grid -->
+    <div class="rounded-xl bg-[#0b1017] border border-gh-steel overflow-hidden shadow-lg">
+      <div class="px-4 py-2.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <div class="flex items-center space-x-2">
+          <span class="font-extrabold text-white uppercase tracking-wider">Safety Interlock Matrix</span>
+          <span class="text-[10px] text-gh-muted">(Click intersection cell: <code class="text-gh-cyan">X (CLAMP)</code> = Hold Safe While Tripped • <code class="text-gh-amber">L (LATCH)</code> = Latch Until Reset • Blank = Unlinked)</span>
+        </div>
+        <span class="text-[10.5px] font-bold" :class="cpTripCount > 0 ? 'text-gh-coral' : 'text-gh-muted'"
+          x-text="`Total Trips: ${cpTripCount}`"></span>
+      </div>
+
+      <template x-if="cpMatrixCauses().length === 0 || cpMatrixEffects().length === 0">
+        <div class="p-8 text-center space-y-2 text-gh-muted">
+          <div class="text-sm font-bold text-gray-300">No Safety Interlock Cells Configured Yet</div>
+          <div>Pick a Trigger Condition + Forced Safe Output above, or click <button type="button" @click="cpLoadClampCutStarter()" class="text-gh-purple underline font-bold">+ Starter Template</button> to populate an industrial safety matrix.</div>
+        </div>
+      </template>
+
+      <div x-show="cpMatrixCauses().length > 0 && cpMatrixEffects().length > 0" class="overflow-x-auto">
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="bg-[#080c13] border-b border-gh-border text-[10px] uppercase text-gh-muted">
+              <th class="p-3 border-r border-gh-border min-w-[260px] font-extrabold text-gh-coral">TRIGGER CONDITION (GUARD / SENSOR / FAULT) ↘ \ FORCED SAFE OUTPUT →</th>
+              <template x-for="eff in cpMatrixEffects()" :key="'col_hdr_' + eff">
+                <th class="p-2.5 border-r border-gh-border text-center min-w-[135px] font-extrabold text-gh-cyan">
+                  <div class="truncate" x-text="eff"></div>
+                </th>
+              </template>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/70">
+            <template x-for="cRow in cpMatrixCauses()" :key="'mat_row_' + cRow.key">
+              <tr class="hover:bg-white/[0.02]">
+                <td class="p-2.5 border-r border-gh-border bg-[#080c13]/60 font-bold">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-gh-text" x-text="`${cRow.cause_tag} ${cRow.cause_op} ${cRow.cause_val}`"></span>
+                  </div>
+                </td>
+                <template x-for="eff in cpMatrixEffects()" :key="'cell_' + cRow.key + '_' + eff">
+                  <td @click="cpCycleMatrixCell(cRow, eff)"
+                    :class="(() => {
+                      const rl = cpFindCellRule(cRow, eff);
+                      if (!rl) return 'cursor-pointer hover:bg-white/[0.05] text-gray-600';
+                      if (cpIsRuleTripped(rl)) return 'cursor-pointer bg-red-600/35 border-2 border-red-400 text-white shadow-[inset_0_0_14px_rgba(239,68,68,0.65)] animate-pulse';
+                      return rl.latch_on_trip
+                        ? 'cursor-pointer bg-amber-500/20 text-gh-amber hover:bg-amber-500/30'
+                        : 'cursor-pointer bg-blue-500/15 text-gh-cyan hover:bg-blue-500/25';
+                    })()"
+                    class="p-2 border-r border-gh-border text-center transition select-none">
+                    <template x-if="!cpFindCellRule(cRow, eff)">
+                      <span class="text-[11px] opacity-30">·</span>
+                    </template>
+                    <template x-if="cpFindCellRule(cRow, eff)">
+                      <div class="flex flex-col items-center leading-tight">
+                        <span class="text-xs font-extrabold"
+                          x-text="cpFindCellRule(cRow, eff).latch_on_trip ? 'L (LATCH)' : 'X (CLAMP)'"></span>
+                        <span class="text-[9.5px] opacity-85"
+                          x-text="`→ ${cpFindCellRule(cRow, eff).safe_val}`"></span>
+                        <span x-show="cpIsRuleTripped(cpFindCellRule(cRow, eff))"
+                          class="mt-0.5 px-1.5 rounded bg-red-500 text-white text-[9px] font-extrabold">TRIPPED</span>
+                      </div>
+                    </template>
+                  </td>
+                </template>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Detailed Rule Table for Safe State Value, Latch Until Reset & Operator Message -->
+    <div class="rounded-xl bg-[#0b1017] border border-gh-border overflow-hidden">
+      <div class="px-4 py-2.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <span class="font-extrabold text-gh-text uppercase text-[11px]">Hardware Interlock Rules (Evaluated Every 1 ms After All Logic)</span>
+        <button x-show="canEdit()" type="button" @click="cpAddBlankInterlockRule()"
+          class="px-2.5 py-1 rounded bg-[#111823] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px]">
+          + Add Interlock Rule
+        </button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-gh-border text-[10px] uppercase text-gh-muted bg-[#080c13]">
+              <th class="p-2.5">Status</th>
+              <th class="p-2.5">Rule Name</th>
+              <th class="p-2.5">Trigger Condition (Guard / Sensor / Fault)</th>
+              <th class="p-2.5">Forced Safe Output (Axis / Valve / Coil)</th>
+              <th class="p-2.5">Safe State Value</th>
+              <th class="p-2.5 text-center">Latch Until Reset</th>
+              <th class="p-2.5">Operator Banner Message</th>
+              <th class="p-2.5"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/60">
+            <template x-for="(rl, idx) in cpInterlocks" :key="'il_row_' + idx">
+              <tr :class="cpIsRuleTripped(rl) ? 'bg-red-950/35' : 'hover:bg-white/[0.02]'">
+                <td class="p-2">
+                  <div class="flex items-center space-x-1.5">
+                    <input type="checkbox" x-model="rl.enabled" @change="cpDirty = true" :disabled="!canEdit()">
+                    <span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold"
+                      :class="cpIsRuleTripped(rl) ? 'bg-red-500 text-white' : (rl.enabled ? 'bg-emerald-500/15 text-gh-green' : 'bg-gray-700 text-gray-400')"
+                      x-text="cpIsRuleTripped(rl) ? (cpIsRuleLatched(rl) ? 'LATCHED' : 'TRIPPED') : (rl.enabled ? 'ARMED' : 'OFF')"></span>
+                  </div>
+                </td>
+                <td class="p-2">
+                  <input type="text" autocomplete="off" spellcheck="false" x-model="rl.name" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 w-36 font-bold text-white">
+                </td>
+                <td class="p-2">
+                  <div class="flex items-center gap-1.5">
+                    <select :value="rl.cause_tag" @change="cpSelectRuleCauseTag(rl, $event.target.value)" :disabled="!canEdit()" class="inp h-7 w-44 font-bold text-gh-coral">
+                      <template x-for="tg in cpCauseTagOptions(rl.cause_tag)" :key="'rl_c_' + idx + '_' + tg">
+                        <option :value="tg" :selected="rl.cause_tag === tg" x-text="tg"></option>
+                      </template>
+                      <option value="__CUSTOM__">+ Custom Tag...</option>
+                    </select>
+                    <select x-model="rl.cause_op" @change="cpDirty = true" :disabled="!canEdit()" class="inp h-7 w-20 font-bold text-gh-cyan">
+                      <option value="==">==</option>
+                      <option value="!=">!=</option>
+                      <option value=">">&gt;</option>
+                      <option value=">=">&gt;=</option>
+                      <option value="<">&lt;</option>
+                      <option value="<=">&lt;=</option>
+                      <option value="STALE">STALE</option>
+                      <option value="FAULT">FAULT</option>
+                    </select>
+                    <input type="number" step="any" autocomplete="off" x-model.number="rl.cause_val" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 w-16 font-bold text-gh-amber">
+                  </div>
+                </td>
+                <td class="p-2">
+                  <select :value="rl.effect_target" @change="cpSelectRuleEffectTarget(rl, $event.target.value)" :disabled="!canEdit()" class="inp h-7 w-52 font-bold text-gh-cyan">
+                    <template x-for="eff in cpEffectTargetOptions(rl.effect_target)" :key="'rl_e_' + idx + '_' + eff">
+                      <option :value="eff" :selected="rl.effect_target === eff" x-text="eff"></option>
+                    </template>
+                    <option value="__CUSTOM__">+ Custom Tag...</option>
+                  </select>
+                </td>
+                <td class="p-2">
+                  <input type="number" step="any" autocomplete="off" x-model.number="rl.safe_val" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 w-20 font-bold text-gh-green">
+                </td>
+                <td class="p-2 text-center">
+                  <input type="checkbox" x-model="rl.latch_on_trip" @change="cpDirty = true" :disabled="!canEdit()">
+                </td>
+                <td class="p-2">
+                  <input type="text" autocomplete="off" spellcheck="false" x-model="rl.message" @input="cpDirty = true" :disabled="!canEdit()" placeholder="Guard open — solenoid locked OFF" class="inp h-7 min-w-[220px] text-gray-200">
+                </td>
+                <td class="p-2 text-right">
+                  <button x-show="canEdit()" type="button" @click="cpRemoveInterlockRule(idx)" class="px-2 py-1 rounded hover:bg-red-500/20 text-gh-coral font-bold">×</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       SUB-VIEW B: TABULAR STATE SEQUENCE SHEET & LIVE FLIGHT RECORDER
+       ======================================================================== -->
+  <div x-show="seqSubView === 'fsm'" class="flex-1 overflow-y-auto p-4 space-y-4">
+
+    <!-- Sequence Machine Selector & Live Command Controls -->
+    <div class="p-3.5 rounded-xl bg-[#0b1017] border border-gh-steel space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <template x-for="mc in cpMachines" :key="'mc_tab_' + mc.name">
+            <button type="button" @click="cpSelectedMachine = mc.name"
+              :class="cpSelectedMachine === mc.name ? 'bg-emerald-500/20 border-gh-green text-gh-green font-extrabold' : 'bg-[#06090e] border-gh-border text-gh-muted hover:text-white'"
+              class="h-8 px-3 rounded-lg border flex items-center space-x-2 transition">
+              <span class="w-2 h-2 rounded-full"
+                :class="(cpLiveMachineMap[mc.name] && cpLiveMachineMap[mc.name].fault_code > 0) ? 'bg-red-400 animate-ping' : 'bg-gh-green'"></span>
+              <span x-text="mc.name"></span>
+              <span class="text-[10px] px-1.5 rounded bg-black/50 text-gh-cyan"
+                x-text="(cpLiveMachineMap[mc.name] && cpLiveMachineMap[mc.name].active_state_name) || mc.initial_state"></span>
+            </button>
+          </template>
+          <button x-show="canEdit()" type="button" @click="cpAddMachine()"
+            class="h-8 px-2.5 rounded-lg bg-[#111823] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold">
+            + New Sequence
+          </button>
+        </div>
+
+        <div x-show="cpActiveMachineObj()" class="flex items-center space-x-1.5">
+          <button type="button" @click="sendFsmCommand('start')"
+            class="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center space-x-1 shadow">
+            <span>▶</span><span>Start</span>
+          </button>
+          <button type="button" @click="sendFsmCommand('stop')"
+            class="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-black font-extrabold flex items-center space-x-1 shadow">
+            <span>■</span><span>Stop</span>
+          </button>
+          <button type="button" @click="sendFsmCommand('reset')"
+            class="h-8 px-3 rounded-lg bg-[#111823] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-extrabold flex items-center space-x-1">
+            <span>↺</span><span>Reset</span>
+          </button>
+        </div>
+      </div>
+
+      <template x-if="cpActiveMachineObj()">
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2.5 pt-2 border-t border-gh-border/70">
+          <div>
+            <label class="lbl">Sequence Name</label>
+            <input type="text" autocomplete="off" spellcheck="false" x-model="cpActiveMachineObj().name" @input="cpSelectedMachine = cpActiveMachineObj().name; cpDirty = true" :disabled="!canEdit()" class="inp h-7 font-extrabold text-gh-green">
+          </div>
+          <div>
+            <label class="lbl">Initial State</label>
+            <input type="text" autocomplete="off" spellcheck="false" x-model="cpActiveMachineObj().initial_state" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 font-bold text-gh-cyan">
+          </div>
+          <div>
+            <label class="lbl">Fault State</label>
+            <input type="text" autocomplete="off" spellcheck="false" x-model="cpActiveMachineObj().fault_state" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 font-bold text-gh-coral">
+          </div>
+          <div>
+            <label class="lbl">Start Tag</label>
+            <input type="text" list="cp-all-tags-datalist" autocomplete="off" spellcheck="false" x-model="cpActiveMachineObj().start_tag" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 font-bold">
+          </div>
+          <div>
+            <label class="lbl">Stop Tag</label>
+            <input type="text" list="cp-all-tags-datalist" autocomplete="off" spellcheck="false" x-model="cpActiveMachineObj().stop_tag" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 font-bold">
+          </div>
+          <div>
+            <label class="lbl">Reset Tag</label>
+            <input type="text" list="cp-all-tags-datalist" autocomplete="off" spellcheck="false" x-model="cpActiveMachineObj().reset_tag" @input="cpDirty = true" :disabled="!canEdit()" class="inp h-7 font-bold">
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Tabular State Sequence Spreadsheet -->
+    <div x-show="cpActiveMachineObj()" class="rounded-xl bg-[#0b1017] border border-gh-steel overflow-hidden shadow-lg">
+      <div class="px-4 py-2.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <div>
+          <span class="font-extrabold text-white uppercase tracking-wider">Tabular State Sequence Sheet</span>
+          <span class="text-[10px] text-gh-muted ml-2">(Active row highlights green with live dwell/timeout bar • Every working step enforces <code class="text-gh-amber">timeout_ms &gt; 0</code>)</span>
+        </div>
+        <button x-show="canEdit()" type="button" @click="cpAddStateRow()"
+          class="px-3 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/50 hover:bg-emerald-600/30 text-gh-green font-extrabold text-[10.5px]">
+          + Add Step Row
+        </button>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-[#080c13] border-b border-gh-border text-[10px] uppercase text-gh-muted">
+              <th class="p-2.5 w-44">State &amp; Live Progress</th>
+              <th class="p-2.5 min-w-[230px]">Entry Actions</th>
+              <th class="p-2.5 w-24">Min Dwell</th>
+              <th class="p-2.5 min-w-[260px]">Wait / Guard Condition</th>
+              <th class="p-2.5 w-36">Next State</th>
+              <th class="p-2.5 min-w-[210px]">Timeout → Fault</th>
+              <th class="p-2.5 w-10"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/70">
+            <template x-for="st in cpMachineStates()" :key="'fsm_st_' + st.machine_name + '_' + st.state_id + '_' + st.state_name">
+              <tr :class="cpIsStateActiveLive(st)
+                  ? (st.is_fault_state ? 'bg-red-950/45 border-l-4 border-l-red-400' : 'bg-emerald-950/40 border-l-4 border-l-emerald-400')
+                  : 'hover:bg-white/[0.02]'">
+                <!-- 1. State Name + ID + Live Elapsed Progress Bar -->
+                <td class="p-2.5 align-top space-y-1.5">
+                  <div class="flex items-center space-x-1.5">
+                    <input type="number" autocomplete="off" x-model.number="st.state_id" @input="cpDirty = true" :disabled="!canEdit()"
+                      class="inp h-7 w-14 text-center font-bold text-gh-muted" title="Numeric State ID (0 = IDLE)">
+                    <input type="text" autocomplete="off" spellcheck="false" x-model="st.state_name" @input="cpDirty = true" :disabled="!canEdit()"
+                      :class="st.is_fault_state ? 'text-gh-coral' : (cpIsStateActiveLive(st) ? 'text-gh-green' : 'text-white')"
+                      class="inp h-7 w-32 font-extrabold uppercase">
+                  </div>
+                  <div class="flex items-center justify-between text-[9.5px]">
+                    <label class="inline-flex items-center space-x-1 text-gh-muted cursor-pointer">
+                      <input type="checkbox" x-model="st.is_fault_state" @change="cpDirty = true" :disabled="!canEdit()">
+                      <span>Fault State</span>
+                    </label>
+                    <span x-show="cpIsStateActiveLive(st)" class="font-extrabold text-gh-green" x-text="cpStateElapsedLabel(st)"></span>
+                  </div>
+                  <div x-show="cpIsStateActiveLive(st) && st.timeout_ms > 0 && !st.is_fault_state"
+                    class="w-full h-1.5 rounded-full bg-black/60 overflow-hidden">
+                    <div class="h-full bg-emerald-400 transition-all duration-150"
+                      :style="`width: ${cpStateProgressPct(st)}%`"></div>
+                  </div>
+                </td>
+
+                <!-- 2. Entry Actions -->
+                <td class="p-2.5 align-top">
+                  <button type="button" @click="cpOpenEntryActionsEditor(st)"
+                    class="w-full text-left p-2 rounded-lg bg-[#06090e] border border-gh-border hover:border-gh-cyan transition">
+                    <div class="text-[10.5px] font-bold text-gh-cyan leading-snug" x-text="cpFormatEntryActionsSummary(st)"></div>
+                    <div class="text-[9.5px] text-gh-muted mt-0.5">Click to edit SET / PULSE / AXIS_MOVE_ABS</div>
+                  </button>
+                </td>
+
+                <!-- 3. Min Dwell (ms) -->
+                <td class="p-2.5 align-top">
+                  <div class="flex items-center space-x-1">
+                    <input autocomplete="off" type="number" min="0" step="50" x-model.number="st.dwell_min_ms" @input="cpDirty = true" :disabled="!canEdit()"
+                      class="inp h-7 w-20 font-bold text-gh-amber">
+                    <span class="text-[9.5px] text-gh-muted">ms</span>
+                  </div>
+                </td>
+
+                <!-- 4. Primary Wait / Guard Condition -->
+                <td class="p-2.5 align-top">
+                  <template x-if="!st.is_fault_state">
+                    <div class="flex items-center space-x-1">
+                      <input type="text" list="cp-all-tags-datalist" autocomplete="off" spellcheck="false"
+                        :value="cpPrimaryTransition(st) ? cpPrimaryTransition(st).cond_tag : ''"
+                        @input="cpEnsurePrimaryTransition(st).cond_tag = $event.target.value"
+                        :disabled="!canEdit()" placeholder="DI.ClampClosed or ALWAYS"
+                        class="inp h-7 w-36 font-bold text-gh-cyan">
+                      <select :value="cpPrimaryTransition(st) ? cpPrimaryTransition(st).cond_op : '=='"
+                        @change="cpEnsurePrimaryTransition(st).cond_op = $event.target.value"
+                        :disabled="!canEdit()" class="inp h-7 w-16 font-bold">
+                        <option value="==">==</option>
+                        <option value="!=">!=</option>
+                        <option value=">=">&gt;=</option>
+                        <option value="<=">&lt;=</option>
+                        <option value=">">&gt;</option>
+                        <option value="<">&lt;</option>
+                      </select>
+                      <input type="number" step="any" autocomplete="off"
+                        :value="cpPrimaryTransition(st) ? cpPrimaryTransition(st).cond_val : 1"
+                        @input="cpEnsurePrimaryTransition(st).cond_val = Number($event.target.value)"
+                        :disabled="!canEdit()" class="inp h-7 w-16 font-bold text-gh-amber">
+                    </div>
+                  </template>
+                  <template x-if="st.is_fault_state">
+                    <span class="text-[10.5px] text-gh-coral font-bold">Latched until Reset command / Reset Tag</span>
+                  </template>
+                </td>
+
+                <!-- 5. Next State -->
+                <td class="p-2.5 align-top">
+                  <template x-if="!st.is_fault_state">
+                    <input type="text" autocomplete="off" spellcheck="false"
+                      :value="cpPrimaryTransition(st) ? cpPrimaryTransition(st).to_state : 'IDLE'"
+                      @input="cpEnsurePrimaryTransition(st).to_state = $event.target.value"
+                      :disabled="!canEdit()" class="inp h-7 w-32 font-extrabold text-gh-green uppercase">
+                  </template>
+                </td>
+
+                <!-- 6. Mandatory Timeout -> Fault -->
+                <td class="p-2.5 align-top space-y-1">
+                  <template x-if="!st.is_fault_state && st.state_id !== 0">
+                    <div class="space-y-1">
+                      <div class="flex items-center space-x-1">
+                        <input type="number" min="50" step="100" autocomplete="off" x-model.number="st.timeout_ms" @input="cpDirty = true" :disabled="!canEdit()"
+                          class="inp h-7 w-20 font-bold text-gh-amber" title="Mandatory step timeout (ms > 0)">
+                        <span class="text-[9.5px] text-gh-muted">ms →</span>
+                        <input type="text" autocomplete="off" spellcheck="false" x-model="st.timeout_fault_state" @input="cpDirty = true" :disabled="!canEdit()"
+                          class="inp h-7 w-24 font-bold text-gh-coral uppercase">
+                      </div>
+                      <input type="text" autocomplete="off" spellcheck="false" x-model="st.timeout_msg" @input="cpDirty = true" :disabled="!canEdit()"
+                        placeholder="Plain-English timeout fault reason" class="inp h-6 text-[10px] text-gray-300">
+                    </div>
+                  </template>
+                  <template x-if="st.state_id === 0 || st.is_fault_state">
+                    <span class="text-[10px] text-gh-muted">— Resting / Fault State —</span>
+                  </template>
+                </td>
+
+                <td class="p-2.5 align-top text-right">
+                  <button x-show="canEdit()" type="button" @click="cpDeleteStateRow(st)"
+                    class="px-2 py-1 rounded hover:bg-red-500/20 text-gh-coral font-bold">×</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Live Flight Recorder Event Ring (/dev/shm/mech_gvl ShmFlightRing) -->
+    <div class="rounded-xl bg-[#0b1017] border border-gh-border overflow-hidden">
+      <div class="px-4 py-2.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <span class="font-extrabold text-gh-cyan uppercase text-[11px]">Black-Box Flight Recorder (Live ShmFlightRing — Transitions, Timeouts &amp; Interlock Trips)</span>
+        <span class="text-[10px] text-gh-muted" x-text="`${cpFlightEvents.length} recent events`"></span>
+      </div>
+      <div class="max-h-60 overflow-y-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-[#080c13] border-b border-gh-border text-[9.5px] uppercase text-gh-muted">
+              <th class="p-2">#Seq</th>
+              <th class="p-2">Event</th>
+              <th class="p-2">Machine / Source</th>
+              <th class="p-2">State Change</th>
+              <th class="p-2">Trigger Tag &amp; Value</th>
+              <th class="p-2">Label / Fault</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/50 text-[10.5px]">
+            <template x-if="cpFlightEvents.length === 0">
+              <tr><td colspan="6" class="p-5 text-center text-gh-muted">No flight transitions or trips recorded yet in this session.</td></tr>
+            </template>
+            <template x-for="ev in cpFlightEvents" :key="'fl_ev_' + ev.seq">
+              <tr class="hover:bg-white/[0.02]">
+                <td class="p-2 text-gh-muted font-bold" x-text="`#${ev.seq}`"></td>
+                <td class="p-2">
+                  <span class="px-1.5 py-0.5 rounded border text-[9.5px] font-extrabold"
+                    :class="cpEventKindBadge(ev).cls" x-text="cpEventKindBadge(ev).text"></span>
+                </td>
+                <td class="p-2 font-bold text-white" x-text="ev.machine_name || 'SYSTEM'"></td>
+                <td class="p-2 text-gh-cyan font-bold" x-text="`${ev.from_state} → ${ev.to_state}`"></td>
+                <td class="p-2 text-gray-300" x-text="ev.trigger_tag ? `${ev.trigger_tag} (${ev.trigger_val})` : '—'"></td>
+                <td class="p-2 font-bold" :class="ev.fault_code ? 'text-gh-coral' : 'text-gh-green'"
+                  x-text="ev.fault_code ? `${ev.label} [0x${Number(ev.fault_code).toString(16).toUpperCase()}]` : ev.label"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 1: ENTRY ACTIONS VISUAL BUILDER
+       ======================================================================== -->
+  <div x-show="cpActionModalOpen" x-cloak @keydown.escape.window="cpActionModalOpen = false"
+    class="fixed inset-0 z-[9995] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div @click.outside="cpActionModalOpen = false" class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-2xl p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <span class="font-extrabold text-gh-cyan text-sm uppercase"
+          x-text="`Entry Actions — ${cpActionTargetState ? cpActionTargetState.state_name : ''}`"></span>
+        <button type="button" @click="cpActionModalOpen = false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border text-xs">Cancel</button>
+      </div>
+
+      <div class="space-y-2 max-h-[55vh] overflow-y-auto">
+        <template x-for="(act, aIdx) in cpActionDraftList" :key="'act_ed_' + aIdx">
+          <div class="grid grid-cols-12 gap-2 items-center bg-[#06090e] p-2 rounded-lg border border-gh-border">
+            <div class="col-span-4">
+              <select x-model="act.action_op" class="inp h-8 font-bold text-gh-purple">
+                <option value="SET">SET (Tag = Val)</option>
+                <option value="PULSE">PULSE (200ms)</option>
+                <option value="AXIS_MOVE_ABS">AXIS_MOVE_ABS</option>
+                <option value="AXIS_MOVE_REL">AXIS_MOVE_REL</option>
+                <option value="AXIS_HOME">AXIS_HOME</option>
+                <option value="AXIS_STOP">AXIS_STOP</option>
+                <option value="PID_ENABLE">PID_ENABLE</option>
+              </select>
+            </div>
+            <div class="col-span-5">
+              <input type="text" list="cp-all-tags-datalist" autocomplete="off" spellcheck="false" x-model="act.target_tag"
+                placeholder="DO.ClampSolenoid or AXIS.BACKSTOP" class="inp h-8 font-bold text-gh-cyan">
+            </div>
+            <div class="col-span-2">
+              <input type="text" autocomplete="off" spellcheck="false" x-model="act.value_or_tag" placeholder="1 or 12.5" class="inp h-8 font-bold text-gh-amber">
+            </div>
+            <div class="col-span-1 text-right">
+              <button type="button" @click="cpActionDraftList.splice(aIdx, 1)" class="text-gh-coral font-extrabold px-2">×</button>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <div class="flex items-center justify-between pt-2 border-t border-gh-border">
+        <button type="button" @click="cpActionDraftList.push({ action_op: 'SET', target_tag: '', value_or_tag: '1' })"
+          class="px-3 py-1.5 rounded-lg bg-[#111823] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold">
+          + Add Entry Action
+        </button>
+        <button type="button" @click="cpSaveEntryActionsEditor()"
+          class="px-5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold">
+          Apply Actions
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       MODAL 2: STAGE & DEPLOY ROW-BY-ROW DIFF PREVIEW
+       ======================================================================== -->
+  <div x-show="cpStageModalOpen" x-cloak @keydown.escape.window="cpStageModalOpen = false"
+    class="fixed inset-0 z-[9996] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div @click.outside="cpStageModalOpen = false" class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-2xl p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-gh-border pb-3">
+        <span class="font-extrabold text-gh-cyan text-sm uppercase">Stage &amp; Atomic Control-Plane Deploy</span>
+        <button type="button" @click="cpStageModalOpen = false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border text-xs">Close</button>
+      </div>
+
+      <div x-show="cpStageError" class="p-3 rounded-xl bg-red-950/60 border border-red-500/60 text-gh-coral font-bold" x-text="cpStageError"></div>
+
+      <div x-show="cpStageWarnings.length > 0" class="p-3 rounded-xl bg-amber-950/50 border border-amber-500/50 space-y-1">
+        <div class="font-extrabold text-gh-amber uppercase text-[10px]">Pre-Deploy Warnings</div>
+        <template x-for="(w, wi) in cpStageWarnings" :key="'cp_warn_' + wi">
+          <div class="text-amber-200 text-[11px]" x-text="`• ${w}`"></div>
+        </template>
+      </div>
+
+      <div x-show="!cpStageError" class="p-3 rounded-xl bg-[#06090e] border border-gh-border max-h-64 overflow-y-auto space-y-1.5">
+        <template x-if="cpStageDiffs.length === 0">
+          <div class="text-gh-muted text-center py-4">No row differences vs. active SQLite control-plane tables (will re-hydrate live arrays).</div>
+        </template>
+        <template x-for="(df, di) in cpStageDiffs" :key="'cp_diff_' + di">
+          <div class="font-mono text-[11px] px-2 py-1 rounded bg-white/[0.02] border border-gh-border/50"
+            :class="df.startsWith('+') ? 'text-gh-green' : (df.startsWith('-') ? 'text-gh-coral' : 'text-gh-cyan')"
+            x-text="df"></div>
+        </template>
+      </div>
+
+      <div class="flex items-center justify-end space-x-2 pt-2 border-t border-gh-border">
+        <button type="button" @click="cpStageModalOpen = false" class="px-4 py-1.5 rounded-lg bg-[#111823] border border-gh-border text-gh-muted font-bold">Cancel</button>
+        <button x-show="!cpStageError" type="button" @click="deployControlPlaneChanges()" :disabled="cpBusy"
+          class="px-5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-extrabold shadow">
+          Commit &amp; Hydrate RT Scan
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

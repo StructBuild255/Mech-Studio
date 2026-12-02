@@ -1,0 +1,453 @@
+<!-- COLUMN 3 (RIGHT): COLLAPSIBLE LIVE GVL, PRIMITIVES & SYSCALLS DOCK + FULL-HEIGHT HMI WIDGET PALETTE -->
+    <aside id="pane-right" x-show="rightDrawerOpen && !['home', 'studio', 'gvl', 'patchbay', 'sequences', 'scope', 'devices', 'databases', 'gps', 'portal'].includes(activeTab) && popoutMode !== 'block'" x-cloak :class="activeTab==='hmi' ? 'w-[340px]' : 'w-80'" class="bg-gh-panel flex flex-col overflow-hidden shrink-0 font-mono text-xs">
+      <div id="pane-right-top" class="h-full flex-1 flex flex-col overflow-hidden">
+        <div x-show="activeTab!=='hmi'" class="border-b border-gh-border bg-[#080c12] px-1.5 pt-1.5 flex items-center space-x-0.5 text-[9.5px] shrink-0">
+          <template x-for="rt in ['primitives','ai','hal','devices','syscalls','revs','notes']" :key="rt">
+            <button @click="rightTab=rt"
+              :class="rightTab===rt ? 'bg-gh-canvas text-gh-cyan font-bold border-gh-border border-b-2 border-b-gh-cyan' : 'text-gh-muted border-transparent hover:text-gh-text'"
+              class="flex-1 py-1.5 px-1 rounded-t border-t border-x uppercase tracking-wider transition"
+              x-text="rt==='devices' ? 'dev.*' : (rt==='primitives' ? 'LIVE GVL' : rt)"></button>
+          </template>
+          <button @click="toggleRightDrawer()" title="Collapse GVL Drawer" class="px-1.5 py-1 text-gh-muted hover:text-gh-cyan font-bold shrink-0">⇥</button>
+        </div>
+
+        <!-- HMI PALETTE HEADER & CATEGORY FILTER PILLS -->
+        <div x-show="activeTab==='hmi'" class="border-b border-gh-border bg-[#080c12] px-2.5 py-2 space-y-1.5 shrink-0">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-gh-cyan uppercase tracking-wider text-[10.5px]">Widget Palette (Drag to Canvas)</span>
+            <button @click="toggleRightDrawer()" title="Collapse Widget Palette" class="px-1.5 py-0.5 text-gh-muted hover:text-gh-cyan font-bold text-xs">⇥</button>
+          </div>
+          <div class="flex items-center gap-1 flex-wrap text-[9px]">
+            <button @click="hmiPaletteCat='ALL'" :class="hmiPaletteCat==='ALL' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'" class="px-1.5 py-0.5 rounded border transition">ALL</button>
+            <button @click="hmiPaletteCat='GAUGES'" :class="hmiPaletteCat==='GAUGES' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'" class="px-1.5 py-0.5 rounded border transition">Gauges</button>
+            <button @click="hmiPaletteCat='CONTROLS'" :class="hmiPaletteCat==='CONTROLS' ? 'bg-emerald-500/20 border-gh-green text-gh-green font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'" class="px-1.5 py-0.5 rounded border transition">Controls</button>
+            <button @click="hmiPaletteCat='TRENDS'" :class="hmiPaletteCat==='TRENDS' ? 'bg-purple-500/20 border-gh-purple text-gh-purple font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'" class="px-1.5 py-0.5 rounded border transition">Trends</button>
+            <button @click="hmiPaletteCat='LAYOUT'" :class="hmiPaletteCat==='LAYOUT' ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'" class="px-1.5 py-0.5 rounded border transition">Layout</button>
+          </div>
+          <div class="text-[9.5px] text-gh-muted flex items-center justify-between pt-0.5">
+            <span>Right-click or double-click any widget to configure</span>
+            <button x-show="selHmiWidget()" @click="openHmiWidgetModal(selHmiWidget())" class="px-2 py-0.5 rounded bg-blue-500/15 border border-gh-cyan/50 text-gh-cyan font-bold hover:bg-blue-500/25">⚙ Inspect Selected</button>
+          </div>
+        </div>
+
+        <!-- DRAGGABLE CATEGORIZED HMI WIDGET PALETTE -->
+        <div x-show="activeTab==='hmi'" class="flex-1 overflow-y-auto p-2.5 space-y-2.5 bg-gh-canvas/40">
+          <!-- 1. Gauges & Indicators -->
+          <div x-show="hmiPaletteCat==='ALL' || hmiPaletteCat==='GAUGES'" class="space-y-1.5">
+            <div class="lbl text-gh-cyan">1. Gauges &amp; Indicators (Drag or Click)</div>
+            <template x-for="p in hmiPalette.filter(x => x.cat==='GAUGES')" :key="p.type">
+              <div draggable="true" @dragstart="onHmiPaletteDragStart($event, p)" @click="addHmiWidget(p)"
+                class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-steel hover:border-gh-cyan cursor-grab active:cursor-grabbing flex items-center space-x-2.5 transition">
+                <div class="shrink-0 bg-gh-inset border border-gh-border rounded p-1" x-html="hmiPaletteSvg(p.type, p.color)"></div>
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-gh-text text-[11px] truncate" x-text="p.title"></div>
+                  <div class="text-[9.5px] text-gh-cyan mono-code truncate" x-text="p.sub"></div>
+                </div>
+                <span class="text-[9.5px] text-gh-muted font-bold shrink-0">+ Add</span>
+              </div>
+            </template>
+          </div>
+
+          <!-- 2. Operator Controls -->
+          <div x-show="hmiPaletteCat==='ALL' || hmiPaletteCat==='CONTROLS'" class="space-y-1.5">
+            <div class="lbl text-gh-green pt-1">2. Operator Controls (Setpoints &amp; Switches)</div>
+            <template x-for="p in hmiPalette.filter(x => x.cat==='CONTROLS')" :key="p.type">
+              <div draggable="true" @dragstart="onHmiPaletteDragStart($event, p)" @click="addHmiWidget(p)"
+                class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-steel hover:border-gh-green cursor-grab active:cursor-grabbing flex items-center space-x-2.5 transition">
+                <div class="shrink-0 bg-gh-inset border border-gh-border rounded p-1" x-html="hmiPaletteSvg(p.type, p.color)"></div>
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-gh-text text-[11px] truncate" x-text="p.title"></div>
+                  <div class="text-[9.5px] text-gh-green mono-code truncate" x-text="p.sub"></div>
+                </div>
+                <span class="text-[9.5px] text-gh-muted font-bold shrink-0">+ Add</span>
+              </div>
+            </template>
+          </div>
+
+          <!-- 3. Trends & Diagnostics -->
+          <div x-show="hmiPaletteCat==='ALL' || hmiPaletteCat==='TRENDS'" class="space-y-1.5">
+            <div class="lbl text-gh-purple pt-1">3. Trends &amp; Diagnostics</div>
+            <template x-for="p in hmiPalette.filter(x => x.cat==='TRENDS')" :key="p.type">
+              <div draggable="true" @dragstart="onHmiPaletteDragStart($event, p)" @click="addHmiWidget(p)"
+                class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-steel hover:border-gh-purple cursor-grab active:cursor-grabbing flex items-center space-x-2.5 transition">
+                <div class="shrink-0 bg-gh-inset border border-gh-border rounded p-1" x-html="hmiPaletteSvg(p.type, p.color)"></div>
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-gh-purple text-[11px] truncate" x-text="p.title"></div>
+                  <div class="text-[9.5px] text-gh-amber mono-code truncate" x-text="p.sub"></div>
+                </div>
+                <span class="text-[9.5px] text-gh-muted font-bold shrink-0">+ Add</span>
+              </div>
+            </template>
+          </div>
+
+          <!-- 4. Layout & Chrome -->
+          <div x-show="hmiPaletteCat==='ALL' || hmiPaletteCat==='LAYOUT'" class="space-y-1.5">
+            <div class="lbl text-gh-amber pt-1">4. Layout &amp; Chrome</div>
+            <template x-for="p in hmiPalette.filter(x => x.cat==='LAYOUT')" :key="p.type">
+              <div draggable="true" @dragstart="onHmiPaletteDragStart($event, p)" @click="addHmiWidget(p)"
+                class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-steel hover:border-gh-amber cursor-grab active:cursor-grabbing flex items-center space-x-2.5 transition">
+                <div class="shrink-0 bg-gh-inset border border-gh-border rounded p-1" x-html="hmiPaletteSvg(p.type, p.color)"></div>
+                <div class="min-w-0 flex-1">
+                  <div class="font-bold text-gh-amber text-[11px] truncate" x-text="p.title"></div>
+                  <div class="text-[9.5px] text-gh-muted mono-code truncate" x-text="p.sub"></div>
+                </div>
+                <span class="text-[9.5px] text-gh-muted font-bold shrink-0">+ Add</span>
+              </div>
+            </template>
+          </div>
+
+          <!-- 5. Quick-Bind GVL Globals (Drag onto any widget) -->
+          <div class="flex items-center justify-between pt-2">
+            <span class="lbl text-gh-green mb-0">5. Drag-to-Bind GVL Globals</span>
+            <div class="flex space-x-1 text-[9px]">
+              <button @click="gvlTagFilter='USER'" :class="gvlTagFilter==='USER' ? 'bg-emerald-500/20 text-gh-green border-gh-green font-bold' : 'bg-gh-inset text-gh-muted border-gh-border'" class="px-1.5 py-0.5 rounded border">USER (<span x-text="userGlobals().length"></span>)</button>
+              <button @click="gvlTagFilter='SYSTEM'" :class="gvlTagFilter==='SYSTEM' ? 'bg-amber-500/20 text-gh-amber border-gh-amber font-bold' : 'bg-gh-inset text-gh-muted border-gh-border'" class="px-1.5 py-0.5 rounded border">SYS (<span x-text="sysGlobals().length"></span>)</button>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <template x-for="g in (gvlTagFilter==='SYSTEM' ? sysGlobals() : userGlobals())" :key="'hmi_drag_'+(g.family||'GENERAL')+'_'+g.name">
+              <div draggable="true" @dragstart="onHmiGlobalDragStart($event, `${(g.family||'GENERAL').toLowerCase()}.${g.name}`)"
+                class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-steel hover:border-gh-green cursor-grab flex justify-between items-center">
+                <span class="text-gh-cyan font-bold" x-text="formatGlobalRefPath(g)"></span>
+                <span class="text-gh-muted text-[10px] truncate max-w-[140px]" x-text="displayGvlVal(g)"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- FULL-HEIGHT PRIMITIVES & SYSCALLS DOCK -->
+        <div x-show="activeTab!=='hmi'" class="flex-1 overflow-y-auto p-2.5 space-y-2 bg-gh-canvas/40">
+          <div x-show="rightTab==='primitives'" class="space-y-1.5">
+            <div x-show="activeTab==='studio' && parseSpecToRows(blkForm.params_spec, blkForm.params_json).length" class="space-y-1.5 pb-2 mb-2 border-b border-gh-border">
+              <div class="lbl text-gh-purple" x-text="`Block Parameters // ${blkForm.name} (Click to Insert)`"></div>
+              <template x-for="(pr, idx) in parseSpecToRows(blkForm.params_spec, blkForm.params_json)" :key="idx">
+                <div @mousedown.prevent="insertSnippet(pr.name, false)" class="px-2.5 py-1.5 rounded bg-purple-500/10 border border-purple-500/30 hover:border-gh-cyan cursor-pointer flex justify-between items-center transition">
+                  <div>
+                    <span class="text-gh-cyan font-bold" x-text="pr.name"></span>
+                    <span class="text-[10px] text-gh-purple font-bold ml-1.5" x-text="`(${pr.var_type})`"></span>
+                    <div x-show="pr.description" class="text-[10px] text-gh-muted truncate max-w-[210px]" x-text="pr.description"></div>
+                  </div>
+                  <span class="text-gh-amber text-[10px] font-bold" x-text="(pr.default_val !== '' && pr.default_val !== undefined) ? `def: ${pr.default_val}` : 'opt'"></span>
+                </div>
+              </template>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="lbl mb-0">LIVE GVL Globals (Click to Insert)</span>
+              <div class="flex items-center space-x-1 text-[9.5px]">
+                <button @click="gvlTagFilter='USER'"
+                  :class="gvlTagFilter==='USER' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-0.5 rounded border transition">
+                  USER TAGS (<span x-text="userGlobals().length"></span>)
+                </button>
+                <button @click="gvlTagFilter='SYSTEM'"
+                  :class="gvlTagFilter==='SYSTEM' ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-0.5 rounded border transition">
+                  SYSTEM (sys_*) (<span x-text="sysGlobals().length"></span>)
+                </button>
+              </div>
+            </div>
+            <template x-for="g in (gvlTagFilter==='SYSTEM' ? sysGlobals() : userGlobals())" :key="'drw_gvl_'+(g.family||'GENERAL')+'_'+g.name">
+              <div @mousedown.prevent="insertSnippet(formatGlobalSnippet(g), false)" class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan cursor-pointer flex justify-between items-center transition">
+                <span class="text-gh-cyan font-bold" x-text="formatGlobalRefPath(g)"></span>
+                <span class="text-gh-muted text-[10.5px] truncate max-w-[150px]" x-text="displayGvlVal(g)"></span>
+              </div>
+            </template>
+
+            <!-- Collapsed-by-default System Telemetry Accordion when viewing USER TAGS -->
+            <div x-show="gvlTagFilter==='USER' && sysGlobals().length > 0" class="pt-1">
+              <button @click="sysAccordionOpen = !sysAccordionOpen"
+                class="w-full px-2.5 py-1 rounded bg-[#04070b] border border-gh-border hover:border-gh-steel flex justify-between items-center text-[9.5px] text-gh-muted transition">
+                <span class="font-bold uppercase tracking-wider">System Telemetry (g.general.sys_*) (<span x-text="sysGlobals().length"></span>)</span>
+                <span x-text="sysAccordionOpen ? '▾ Hide' : '▸ Expand'"></span>
+              </button>
+              <div x-show="sysAccordionOpen" class="space-y-1 pt-1 pl-2 border-l border-gh-border mt-1">
+                <template x-for="sg in sysGlobals()" :key="sg.name">
+                  <div @mousedown.prevent="insertSnippet(formatGlobalSnippet(sg), false)" class="px-2 py-1 rounded bg-gh-panel/70 border border-gh-border hover:border-gh-amber cursor-pointer flex justify-between items-center text-[10.5px] transition">
+                    <span class="text-gh-amber font-bold" x-text="formatGlobalRefPath(sg)"></span>
+                    <span class="text-gh-muted truncate max-w-[130px]" x-text="displayGvlVal(sg)"></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <!-- EQUIPMENT HAL CALLS (1-Click Insert) right below LIVE GVL Globals -->
+            <div class="pt-2.5 mt-1 border-t border-gh-border space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="lbl mb-0 text-gh-amber">EQUIPMENT HAL CALLS (1-Click Insert)</span>
+                <span class="text-[9px] text-gh-cyan font-bold" x-text="activeEquipmentBoard()"></span>
+              </div>
+              <div class="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#04070b] border border-gh-border text-[9px] font-mono">
+                <button @click="setActiveEquipmentBoard('Karbon_300')"
+                  :class="activeEquipmentBoard() === 'Karbon_300' ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                  Karbon_300
+                </button>
+                <button @click="setActiveEquipmentBoard('Dell_Edge_Gateway_3001')"
+                  :class="activeEquipmentBoard() === 'Dell_Edge_Gateway_3001' ? 'bg-cyan-500/20 border-cyan-500/50 text-gh-cyan font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                  Dell_3001
+                </button>
+                <button @click="setActiveEquipmentBoard('Dell_Latitude_7212')"
+                  :class="activeEquipmentBoard() === 'Dell_Latitude_7212' ? 'bg-amber-500/20 border-amber-500/50 text-gh-amber font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                  Lat_7212
+                </button>
+                <button @click="setActiveEquipmentBoard('Panasonic_Toughpad_FZG1')"
+                  :class="activeEquipmentBoard() === 'Panasonic_Toughpad_FZG1' ? 'bg-amber-500/20 border-amber-500/50 text-gh-amber font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                  class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                  FZ-G1
+                </button>
+              </div>
+              <template x-for="grp in studioEquipmentCallGroups()" :key="'drw_grp_' + activeEquipmentBoard() + '_' + grp.id">
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between px-0.5">
+                    <span class="text-[9.5px] font-extrabold uppercase tracking-wider"
+                      :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                      x-text="grp.title"></span>
+                    <span class="text-[8.5px] text-gh-muted truncate max-w-[140px]" x-text="grp.subtitle"></span>
+                  </div>
+                  <div class="grid grid-cols-1 gap-1">
+                    <template x-for="call in grp.calls" :key="'drw_btn_' + activeEquipmentBoard() + '_' + call.label">
+                      <button type="button"
+                        @mousedown.prevent="insertEquipmentHalCall(call, false)"
+                        :title="`${call.desc} — Click to insert: ${call.code}`"
+                        class="w-full px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan text-left flex items-center justify-between gap-2 transition">
+                        <code class="text-[10.5px] font-bold truncate"
+                          :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                          x-text="call.label"></code>
+                        <span class="text-[8.5px] text-gh-muted font-bold shrink-0">+ Insert</span>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <div class="lbl pt-2 text-gh-green">Timers, Edges &amp; Math (1-Click Insert)</div>
+            <template x-for="tm in timersMathSnippets()" :key="'drw_tm_' + tm.key">
+              <div @mousedown.prevent="insertSnippet(tm.code, false)" class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-green cursor-pointer flex justify-between items-center gap-2 transition">
+                <code class="text-[10.5px] font-bold text-gh-green truncate" x-text="tm.label"></code>
+                <span class="text-[8.5px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-gh-green border border-emerald-500/30 font-bold shrink-0" x-text="tm.badge"></span>
+              </div>
+            </template>
+
+            <div class="lbl pt-2">Callable Blocks &amp; Sub-Blocks</div>
+            <template x-for="b in callableBlockTree()" :key="b.name">
+              <div class="space-y-1">
+                <div @mousedown.prevent="insertSnippet(formatBlockCallSnippet(b), true)" class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-purple cursor-pointer flex justify-between items-center transition">
+                  <div class="flex items-center space-x-1.5 truncate">
+                    <template x-if="b.children && b.children.length">
+                      <button @mousedown.stop @click.stop="togglePrimSub(b.name)" class="w-4 h-4 flex items-center justify-center rounded hover:bg-gh-elevated text-gh-cyan transition-transform" :class="primCollapsed[b.name] ? '-rotate-90' : ''" title="Expand/Collapse Sub-Blocks">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                      </button>
+                    </template>
+                    <span class="text-gh-purple font-bold truncate" x-text="formatBlockCallSnippet(b)"></span>
+                  </div>
+                  <span class="inline-flex items-center shrink-0" x-html="blockTypeIcon(b.block_type)"></span>
+                </div>
+                <div x-show="b.children && b.children.length && !primCollapsed[b.name]" class="pl-3 ml-3 border-l-2 border-gh-steel space-y-1">
+                  <template x-for="sub in b.children" :key="sub.name">
+                    <div @mousedown.prevent="insertSnippet(formatBlockCallSnippet(sub), true)" class="px-2.5 py-1 rounded bg-[#090d14] border border-gh-border hover:border-gh-cyan cursor-pointer flex justify-between items-center transition">
+                      <span class="text-gh-cyan font-bold text-[11px] truncate" x-text="`↳ call(&quot;${sub.name}&quot;);`"></span>
+                      <span class="inline-flex items-center shrink-0" x-html="blockTypeIcon(sub.block_type)"></span>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <div class="lbl pt-2 text-gh-green">Fleet RPC &amp; Hardware Bridges (dev.*)</div>
+            <template x-for="rb in fleetRpcSnippets()" :key="'drw_rpc_' + rb.key">
+              <div @mousedown.prevent="insertSnippet(rb.code, true)" class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-green cursor-pointer flex justify-between items-center gap-2 transition">
+                <code class="text-[10.5px] font-bold text-gh-green truncate" x-text="rb.label"></code>
+                <span class="text-[8.5px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-gh-green border border-emerald-500/30 font-bold shrink-0" x-text="rb.badge"></span>
+              </div>
+            </template>
+            <div class="lbl pt-2 text-gh-amber">DATAFRAMES, LOOKUP TABLES &amp; ISOLATION FOREST</div>
+            <template x-for="ab in dataMlSnippets()" :key="'drw_ai_' + ab.key">
+              <div @mousedown.prevent="insertSnippet(ab.code, false)" class="px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-amber cursor-pointer flex flex-col gap-0.5 transition">
+                <div class="flex justify-between items-center gap-2">
+                  <code class="text-[10.5px] font-bold text-gh-amber truncate" x-text="ab.label"></code>
+                  <span class="text-[8.5px] px-1.5 py-0.2 rounded bg-amber-500/10 text-gh-amber border border-amber-500/30 font-bold shrink-0" x-text="ab.badge"></span>
+                </div>
+                <span class="text-[9px] text-gh-muted font-sans truncate" x-text="ab.desc"></span>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="rightTab==='ai'" class="space-y-1.5">
+            <div class="lbl">DataFrames, Lookup Tables &amp; Isolation Forest (1-Click Insert)</div>
+            <template x-for="ab in dataMlSnippets()" :key="'tab_ai_' + ab.key">
+              <div @mousedown.prevent="insertSnippet(ab.code, false)" class="p-2.5 rounded bg-gh-panel border border-gh-border hover:border-gh-amber cursor-pointer transition">
+                <div class="flex justify-between items-center gap-2">
+                  <code class="text-gh-amber font-bold text-[10.5px] truncate" x-text="ab.label"></code>
+                  <span class="text-[9.5px] text-gh-cyan font-bold shrink-0" x-text="ab.badge"></span>
+                </div>
+                <div class="text-[9.5px] text-gh-muted mt-0.5" x-text="ab.desc"></div>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="rightTab==='hal'" class="space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="lbl mb-0 text-gh-amber">Equipment HAL Calls (1-Click Insert)</div>
+              <span class="text-[9.5px] font-bold text-gh-cyan" x-text="activeEquipmentBoard()"></span>
+            </div>
+            <div class="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[#04070b] border border-gh-border text-[9px] font-mono">
+              <button @click="setActiveEquipmentBoard('Karbon_300')"
+                :class="activeEquipmentBoard() === 'Karbon_300' ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                Karbon_300
+              </button>
+              <button @click="setActiveEquipmentBoard('Dell_Edge_Gateway_3001')"
+                :class="activeEquipmentBoard() === 'Dell_Edge_Gateway_3001' ? 'bg-cyan-500/20 border-cyan-500/50 text-gh-cyan font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                Dell_3001
+              </button>
+              <button @click="setActiveEquipmentBoard('Dell_Latitude_7212')"
+                :class="activeEquipmentBoard() === 'Dell_Latitude_7212' ? 'bg-amber-500/20 border-amber-500/50 text-gh-amber font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                Lat_7212
+              </button>
+              <button @click="setActiveEquipmentBoard('Panasonic_Toughpad_FZG1')"
+                :class="activeEquipmentBoard() === 'Panasonic_Toughpad_FZG1' ? 'bg-amber-500/20 border-amber-500/50 text-gh-amber font-extrabold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+                class="px-1.5 py-1 rounded-md border text-center truncate transition">
+                FZ-G1
+              </button>
+            </div>
+            <template x-for="grp in studioEquipmentCallGroups()" :key="'hal_tab_grp_' + activeEquipmentBoard() + '_' + grp.id">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between px-0.5">
+                  <span class="text-[9.5px] font-extrabold uppercase tracking-wider"
+                    :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                    x-text="grp.title"></span>
+                  <span class="text-[8.5px] text-gh-muted truncate max-w-[140px]" x-text="grp.subtitle"></span>
+                </div>
+                <div class="grid grid-cols-1 gap-1">
+                  <template x-for="call in grp.calls" :key="'hal_tab_btn_' + activeEquipmentBoard() + '_' + call.label">
+                    <button type="button"
+                      @mousedown.prevent="insertEquipmentHalCall(call, false)"
+                      :title="`${call.desc} — Click to insert: ${call.code}`"
+                      class="w-full px-2.5 py-1.5 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan text-left flex items-center justify-between gap-2 transition">
+                      <code class="text-[10.5px] font-bold truncate"
+                        :class="grp.tone === 'cyan' ? 'text-gh-cyan' : (grp.tone === 'green' ? 'text-gh-green' : (grp.tone === 'purple' ? 'text-gh-purple' : 'text-gh-amber'))"
+                        x-text="call.label"></code>
+                      <span class="text-[8.5px] text-gh-muted font-bold shrink-0">+ Insert</span>
+                    </button>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="rightTab==='devices'" class="space-y-2">
+            <div class="lbl text-gh-cyan">Database Connectors &amp; Historians (Click to Insert)</div>
+            <template x-for="d in state.devices.filter(x => isDbProto(x.protocol))" :key="d.name">
+              <div class="p-2.5 rounded bg-gh-panel border border-gh-border space-y-1.5">
+                <div class="flex justify-between items-center">
+                  <span class="text-gh-cyan font-bold" x-text="`dev.${d.name}`"></span>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 text-gh-cyan font-bold" x-text="d.protocol"></span>
+                </div>
+                <div class="grid grid-cols-1 gap-1 pt-0.5">
+                  <button @mousedown.prevent="insertSnippet(`dev.db_push('${d.name}', '${selDbTable || 'sensor_telemetry'}', {'value': ${state.globals[0] ? formatGlobalSnippet(state.globals[0]) : 'g.sample_counter'}})`, true)"
+                    class="w-full text-left px-2 py-1 rounded bg-[#04070b] border border-gh-border hover:border-gh-green text-gh-green font-mono text-[10.5px] truncate transition">
+                    + dev.db_push('<span x-text="d.name"></span>', '<span x-text="selDbTable || 'sensor_telemetry'"></span>', g.var)
+                  </button>
+                  <button @mousedown.prevent="insertSnippet(`rows = dev.db_pull('${d.name}', '${selDbTable || 'sensor_telemetry'}', limit=10)`, true)"
+                    class="w-full text-left px-2 py-1 rounded bg-[#04070b] border border-gh-border hover:border-gh-cyan text-gh-cyan font-mono text-[10.5px] truncate transition">
+                    + dev.db_pull('<span x-text="d.name"></span>', '<span x-text="selDbTable || 'sensor_telemetry'"></span>', limit=10)
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <div class="lbl text-gh-purple pt-2">Web APIs &amp; Webhooks (Click to Insert)</div>
+            <template x-for="d in state.devices.filter(x => isApiProto(x.protocol))" :key="d.name">
+              <div @mousedown.prevent="insertSnippet(formatDeviceSnippet(d), true)" class="p-2.5 rounded bg-gh-panel border border-gh-border hover:border-gh-purple cursor-pointer transition">
+                <div class="flex justify-between items-center">
+                  <span class="text-gh-purple font-bold" x-text="`dev.post('${d.name}', '', {})`"></span>
+                  <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-blue-500/10 border border-blue-500/30 text-gh-cyan font-bold" x-text="d.protocol"></span>
+                </div>
+                <div class="text-[10px] text-gh-cyan mt-0.5 truncate" x-text="d.address"></div>
+              </div>
+            </template>
+            <div class="lbl text-gh-green pt-2">Devices: Peers, Serial &amp; Buses (Click to Insert)</div>
+            <template x-for="d in state.devices.filter(x => isHwProto(x.protocol))" :key="d.name">
+              <div @mousedown.prevent="insertSnippet(formatDeviceSnippet(d), true)" class="p-2.5 rounded bg-gh-panel border border-gh-border hover:border-gh-green cursor-pointer transition">
+                <div class="flex justify-between items-center">
+                  <span class="text-gh-green font-bold" x-text="d.protocol === 'MECH_PEER' ? `peer.call('${d.name}', 'block', '{}')` : `serial.send('${d.name}', 'CMD\\n')`"></span>
+                  <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green font-bold" x-text="(d.group_name || 'GENERAL') + ' · ' + (d.comm_method || d.protocol)"></span>
+                </div>
+                <div class="text-[10px] text-gh-cyan mt-0.5 truncate" x-text="formatDeviceEndpointSummary ? formatDeviceEndpointSummary(d) : `${d.address}:${d.port}`"></div>
+              </div>
+            </template>
+            <div class="lbl text-gh-amber pt-2">System &amp; Device Resilience (Click to Insert)</div>
+            <template x-for="rs in resilienceSdkSnippets()" :key="'right_res_' + rs.key">
+              <div @mousedown.prevent="insertSnippet(rs.code, true)"
+                class="p-2 rounded bg-gh-panel border border-gh-border hover:border-gh-amber cursor-pointer flex items-center justify-between gap-2 transition"
+                :title="`${rs.desc} — Click to insert: ${rs.code}`">
+                <code class="text-[10.5px] font-bold text-gh-amber truncate" x-text="rs.label"></code>
+                <span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber font-bold shrink-0" x-text="rs.badge"></span>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="rightTab==='syscalls'" class="space-y-1.5">
+            <template x-for="s in sysCalls" :key="s.title">
+              <div @mousedown.prevent="insertSnippet(s.code, true)" class="p-2.5 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan cursor-pointer transition">
+                <div class="text-gh-cyan font-bold" x-text="s.title"></div>
+                <div class="text-[10px] text-gh-muted" x-text="s.desc"></div>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="rightTab==='revs'" class="space-y-1.5">
+            <template x-for="r in state.revisions.filter(x => x.block_name===selBlock)" :key="r.id">
+              <div class="p-2.5 rounded bg-gh-panel border border-gh-border space-y-1">
+                <div class="flex justify-between"><span class="text-gh-purple font-bold" x-text="`Rev ${r.rev_number} (@${r.author})`"></span><button x-show="canEdit()" @click="restoreRev(r)" class="text-gh-cyan underline">Load</button></div>
+                <div class="text-[11px] text-gh-string" x-text="r.commit_msg"></div>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="rightTab==='notes'" class="space-y-2">
+            <div x-show="canOperate()" class="space-y-1.5">
+              <textarea x-model="noteText" rows="2" placeholder="Write shift or block note..." class="inp"></textarea>
+              <button @click="postNote()" class="w-full py-1 rounded bg-emerald-600 text-white font-bold">+ Post Note</button>
+            </div>
+            <template x-for="n in state.notes" :key="n.id">
+              <div class="p-2 rounded bg-gh-panel border border-gh-border">
+                <div class="flex justify-between text-[10px]"><span class="text-gh-purple font-bold" x-text="`@${n.author} [${n.block_name}]`"></span><button x-show="canOperate()" @click="apiPost('/api/note/delete', {id: n.id})" class="text-gh-coral">X</button></div>
+                <div class="text-[11px] mt-1" x-text="n.note_text"></div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- COMPACT COLLAPSIBLE MINI-LOG & TERMINAL DRAWER (FOR NON-STUDIO TABS) -->
+      <div x-show="activeTab!=='hmi' && activeTab!=='studio'" x-data="{ miniLogOpen: false }" class="border-t border-gh-border bg-[#04070b] flex flex-col shrink-0" :class="miniLogOpen ? 'h-48' : 'h-7'">
+        <div class="h-7 px-2.5 bg-[#080c12] border-b border-gh-border/60 flex items-center justify-between text-[10px] shrink-0">
+          <div class="flex items-center space-x-1.5">
+            <button @click="bottomTab='logs'; miniLogOpen=true" :class="bottomTab==='logs' ? 'text-gh-cyan font-bold' : 'text-gh-muted'" class="px-1.5 py-0.5">&gt;_ Logs (<span x-text="(state.logs||[]).length"></span>)</button>
+            <button x-show="!currentUser || ['ADMIN','ENGINEER'].includes(currentUser.role)" @click="bottomTab='term'; miniLogOpen=true" :class="bottomTab==='term' ? 'text-gh-green font-bold' : 'text-gh-muted'" class="px-1.5 py-0.5">Terminal</button>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button x-show="canOperate() && miniLogOpen" @click="apiPost('/api/logs/clear', {})" class="text-[9.5px] text-gh-muted hover:text-gh-text">Clear</button>
+            <button @click="miniLogOpen = !miniLogOpen" class="text-[9.5px] text-gh-cyan font-bold" x-text="miniLogOpen ? '▾' : '▴'"></button>
+          </div>
+        </div>
+        <div x-show="miniLogOpen && bottomTab==='logs'" class="flex-1 overflow-y-auto p-2.5 text-[10.5px] space-y-1 select-text">
+          <template x-for="l in state.logs" :key="l.id">
+            <div><span class="text-gh-muted" x-text="`[${l.timestamp}]`"></span> <span class="text-gh-purple" x-text="`[${l.source}]`"></span> <span :class="l.level==='FAULT' ? 'text-gh-coral' : 'text-gh-green'" x-text="l.message"></span></div>
+          </template>
+        </div>
+        <div x-show="miniLogOpen && bottomTab==='term'" class="flex-1 flex flex-col overflow-hidden">
+          <div class="flex-1 overflow-y-auto p-2 text-[10.5px] text-gh-green whitespace-pre-wrap select-text" x-text="state.terminal_lines.join('\n')"></div>
+          <div class="border-t border-gh-border bg-gh-canvas px-2 py-1 flex items-center space-x-2">
+            <span class="text-gh-cyan font-bold">$</span>
+            <input autocomplete="off" spellcheck="false" x-model="termInput" @keydown.enter="execTerm()" placeholder="Command..." class="flex-1 bg-transparent focus:outline-none">
+          </div>
+        </div>
+      </div>
+    </aside>

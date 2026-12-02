@@ -1,0 +1,161 @@
+<div id="mech-agent-proposals-modal" x-show="proposalsModalOpen" x-cloak
+  @keydown.escape.window="proposalsModalOpen = false" style="z-index: 9998;"
+  class="fixed inset-0 z-[9998] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono text-xs select-text">
+  <div @click.outside="proposalsModalOpen = false"
+    class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+
+    <!-- Header -->
+    <div class="px-5 py-3.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between shrink-0">
+      <div class="flex items-center space-x-3">
+        <span class="px-2 py-0.5 rounded bg-purple-500/20 border border-purple-500/50 text-gh-purple font-extrabold text-[10px] uppercase tracking-wider">AGENTIC GOVERNANCE</span>
+        <span class="font-bold text-sm text-gh-text">STAGED CARTRIDGE PROPOSALS &amp; 3-GATE PROOFS</span>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold"
+          :class="proposalsStandstillReady ? 'bg-emerald-500/15 border border-emerald-500/40 text-gh-green' : 'bg-amber-500/15 border border-amber-500/40 text-gh-amber'"
+          x-text="proposalsStandstillReady ? 'STANDSTILL READY' : 'AXIS ARMED / BUSY (DEPLOY LOCKED)'"></span>
+      </div>
+      <div class="flex items-center space-x-2">
+        <button x-show="isGovernorAdmin() && proposalsLastBackupPath" type="button"
+          @click="rollbackLastAgentProposal('')"
+          class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-gh-amber font-extrabold text-[10.5px] uppercase">
+          ↺ Rollback Latest (.bak)
+        </button>
+        <button type="button" @click="refreshAgentProposals()"
+          class="px-3 py-1.5 rounded-lg bg-gh-canvas hover:border-gh-cyan border border-gh-border text-gh-cyan font-bold text-[10.5px]">
+          ↻ Refresh
+        </button>
+        <button type="button" @click="proposalsModalOpen = false"
+          class="px-3 py-1.5 rounded-lg bg-gh-canvas border border-gh-border text-gh-text font-bold text-[10.5px]">
+          Close [ESC]
+        </button>
+      </div>
+    </div>
+
+    <!-- Body Split -->
+    <div class="flex-1 flex overflow-hidden min-h-[460px]">
+      <!-- Left Proposal Rail -->
+      <div class="w-80 bg-[#06090e] border-r border-gh-border flex flex-col overflow-y-auto shrink-0 divide-y divide-gh-border">
+        <template x-if="agentProposals.length === 0">
+          <div class="p-6 text-center text-gh-muted space-y-2">
+            <div class="font-bold text-gh-text">No Agent Proposals Yet</div>
+            <div class="text-[10.5px]">Coding agents submit zero-side-effect proposals via <code class="text-gh-cyan">mech-studio-agent propose</code> or MCP <code class="text-gh-purple">mech_propose_changes</code>.</div>
+          </div>
+        </template>
+        <template x-for="p in agentProposals" :key="p.proposal_id">
+          <button type="button" @click="selectAgentProposal(p.proposal_id)"
+            :class="(selectedProposal && selectedProposal.proposal_id === p.proposal_id) ? 'bg-[#111823] border-l-2 border-l-gh-cyan' : 'hover:bg-[#0b1017]'"
+            class="w-full text-left p-3.5 space-y-1.5 transition">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-bold text-gh-text truncate" x-text="p.title"></span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0" :class="proposalStatusBadgeClass(p.status)" x-text="p.status"></span>
+            </div>
+            <div class="text-[10px] text-gh-muted flex items-center justify-between">
+              <span x-text="p.proposal_id"></span>
+              <span x-text="p.author_agent"></span>
+            </div>
+            <div class="text-[10px] text-gh-cyan flex items-center space-x-2">
+              <span x-text="`ROBDD: ${p.bdd_nodes}n / ${Number(p.bdd_us || 0).toFixed(1)}us`"></span>
+              <span>•</span>
+              <span x-text="`Max: ${Number(p.max_scan_us || 0).toFixed(1)}us`"></span>
+            </div>
+          </button>
+        </template>
+      </div>
+
+      <!-- Right Detail & Diff Pane -->
+      <div class="flex-1 flex flex-col overflow-y-auto p-5 space-y-4 bg-[#0b1017]">
+        <template x-if="!selectedProposal">
+          <div class="flex-1 flex items-center justify-center text-gh-muted">Select a proposal from the left rail to inspect its 3-gate proof report and unified diff.</div>
+        </template>
+
+        <template x-if="selectedProposal">
+          <div class="space-y-4">
+            <div class="flex items-start justify-between gap-4 border-b border-gh-border pb-3">
+              <div class="space-y-1">
+                <div class="flex items-center space-x-2.5">
+                  <span class="font-extrabold text-sm text-gh-text" x-text="selectedProposal.title"></span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-extrabold" :class="proposalStatusBadgeClass(selectedProposal.status)" x-text="selectedProposal.status"></span>
+                </div>
+                <div class="text-[11px] text-gh-muted" x-text="selectedProposal.rationale || 'No rationale provided.'"></div>
+                <div class="text-[10px] text-gh-muted">
+                  ID: <code class="text-gh-cyan" x-text="selectedProposal.proposal_id"></code> • Author: <span class="text-gh-text" x-text="selectedProposal.author_agent"></span> • Created: <span x-text="selectedProposal.created_at"></span>
+                </div>
+              </div>
+
+              <!-- Governor Action Buttons (ROLE_ADMIN Only) -->
+              <div x-show="isGovernorAdmin()" class="flex items-center space-x-2 shrink-0">
+                <button x-show="selectedProposal.status === 'VERIFIED_AWAITING_APPROVAL'" type="button"
+                  @click="approveAgentProposal(selectedProposal)"
+                  class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] uppercase shadow">
+                  ✓ Approve (.bak)
+                </button>
+                <button x-show="selectedProposal.status === 'VERIFIED_AWAITING_APPROVAL'" type="button"
+                  @click="rejectAgentProposal(selectedProposal)"
+                  class="px-3.5 py-2 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-gh-coral font-extrabold text-[11px] uppercase">
+                  ✕ Reject
+                </button>
+                <button x-show="selectedProposal.status === 'APPROVED_DEPLOYED' && selectedProposal.backup_path" type="button"
+                  @click="rollbackLastAgentProposal(selectedProposal.proposal_id)"
+                  class="px-3.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-gh-amber font-extrabold text-[11px] uppercase">
+                  ↺ Rollback (.bak)
+                </button>
+              </div>
+            </div>
+
+            <!-- 3-Gate Proof Badges -->
+            <div class="grid grid-cols-3 gap-3">
+              <div class="p-3 rounded-xl bg-[#04070b] border border-gh-steel space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-gh-cyan">GATE A // GOLDMONT @nogc</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold"
+                    :class="(selectedProposal.gate_report && selectedProposal.gate_report.gate_a && selectedProposal.gate_report.gate_a.passed) ? 'bg-emerald-500/15 text-gh-green' : 'bg-red-500/15 text-gh-coral'"
+                    x-text="(selectedProposal.gate_report && selectedProposal.gate_report.gate_a && selectedProposal.gate_report.gate_a.passed) ? 'PASS' : 'FAIL'"></span>
+                </div>
+                <div class="text-[10px] text-gh-muted">Schema, single-writer &amp; LDC2 SSE4.2 (`0` AVX/FMA/BMI)</div>
+              </div>
+
+              <div class="p-3 rounded-xl bg-[#04070b] border border-gh-steel space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-gh-purple">GATE B // ROBDD SAFETY</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold"
+                    :class="(selectedProposal.gate_report && selectedProposal.gate_report.gate_b && selectedProposal.gate_report.gate_b.passed) ? 'bg-emerald-500/15 text-gh-green' : 'bg-red-500/15 text-gh-coral'"
+                    x-text="(selectedProposal.gate_report && selectedProposal.gate_report.gate_b && selectedProposal.gate_report.gate_b.passed) ? 'PROVEN SAFE' : 'HAZARD'"></span>
+                </div>
+                <div class="text-[10px] text-gh-muted" x-text="`${selectedProposal.bdd_nodes || 0} BDD nodes • ${Number(selectedProposal.bdd_us || 0).toFixed(1)} us`"></div>
+              </div>
+
+              <div class="p-3 rounded-xl bg-[#04070b] border border-gh-steel space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-gh-amber">GATE C // SHADOW 1 kHz</span>
+                  <span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold"
+                    :class="(selectedProposal.gate_report && selectedProposal.gate_report.gate_c && selectedProposal.gate_report.gate_c.passed) ? 'bg-emerald-500/15 text-gh-green' : 'bg-red-500/15 text-gh-coral'"
+                    x-text="(selectedProposal.gate_report && selectedProposal.gate_report.gate_c && selectedProposal.gate_report.gate_c.passed) ? 'PASS' : 'FAIL'"></span>
+                </div>
+                <div class="text-[10px] text-gh-muted" x-text="`${selectedProposal.shadow_cycles || 0} scans • max ${Number(selectedProposal.max_scan_us || 0).toFixed(2)} us (<=250 us)`"></div>
+              </div>
+            </div>
+
+            <!-- Counterexample / Gate Error Diagnostics -->
+            <template x-if="selectedProposal.gate_report && selectedProposal.gate_report.gate_b && !selectedProposal.gate_report.gate_b.passed">
+              <div class="p-3.5 rounded-xl bg-red-500/10 border border-red-500/40 space-y-1.5 text-[11px]">
+                <div class="font-extrabold text-gh-coral" x-text="`ROBDD Hazard Counterexample — Violated Contract: ${selectedProposal.gate_report.gate_b.violated_contract_id || 'SAFETY_CONTRACT'}`"></div>
+                <template x-if="selectedProposal.gate_report.gate_b.suggested_guard">
+                  <div class="text-gh-green font-bold" x-text="`Suggested Minimal Guard: ${selectedProposal.gate_report.gate_b.suggested_guard.clause} (${selectedProposal.gate_report.gate_b.suggested_guard.dlang_guard})`"></div>
+                </template>
+              </div>
+            </template>
+
+            <!-- Unified Diff Viewer -->
+            <div class="space-y-1.5">
+              <div class="text-[10.5px] font-bold text-gh-muted uppercase tracking-wider">Unified Cartridge Diff</div>
+              <div class="p-3 rounded-xl bg-[#04070b] border border-gh-steel overflow-x-auto max-h-72 font-mono text-[11px] leading-relaxed">
+                <template x-for="(ln, idx) in (selectedProposal.diff_lines || [])" :key="idx">
+                  <div class="px-2 py-0.5 whitespace-pre" :class="diffLineClass(ln)" x-text="ln"></div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+</div>
