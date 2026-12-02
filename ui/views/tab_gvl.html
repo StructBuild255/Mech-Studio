@@ -1,0 +1,1019 @@
+<!-- 2. GLOBALS & REACTIVE EDGE WATCHERS CENTER (INLINE GRID) -->
+<div x-show="activeTab==='gvl'"
+  x-data="{ descModalRow: null, openGvlModal(g) { if (!g) return; if (!g.access_scope) g.access_scope = 'private'; if (!g.writer_owner) g.writer_owner = 'ANY'; if (g._edit_val === '[object Object]' && g.value_str) { g._edit_val = g.value_str; } this.descModalRow = g; } }"
+  @open-gvl-modal.window="openGvlModal($event.detail)"
+  @keydown.escape.window="descModalRow=null"
+  x-cloak class="flex-1 flex flex-col overflow-hidden relative">
+
+  <!-- POPUP MODAL FOR FULL VARIABLE INSPECTOR (NAME, TYPE, STORAGE, LIVE VALUE & DESCRIPTION) -->
+  <div x-show="descModalRow" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="descModalRow=null" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-2xl max-h-[90vh] p-6 space-y-4 shadow-2xl flex flex-col overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#79c0ff]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider">Global Variable Inspector</span>
+          <span class="text-xs font-bold text-gh-cyan" x-text="descModalRow ? `// g.${descModalRow.name}` : ''"></span>
+        </div>
+        <button @click="descModalRow=null" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <template x-if="descModalRow">
+        <div class="space-y-4 flex-1 flex flex-col">
+          <!-- Top Row: Variable Name, Family, Type & Storage -->
+          <div class="grid grid-cols-12 gap-3 shrink-0">
+            <div class="col-span-4">
+              <label class="lbl">Global Variable (<code class="text-gh-cyan">g.*</code>)</label>
+              <div class="flex items-center space-x-1.5">
+                <span class="text-gh-muted font-bold text-sm">g.</span>
+                <input autocomplete="off" spellcheck="false" x-model="descModalRow.name" :disabled="!canEdit()" class="inp font-bold text-gh-cyan">
+              </div>
+            </div>
+            <div class="col-span-3">
+              <label class="lbl">Family</label>
+              <select :value="(descModalRow.family || 'GENERAL').toUpperCase()"
+                @change="descModalRow.family = $event.target.value; saveGlobalRow(descModalRow)"
+                :disabled="!canEdit()" class="inp font-bold text-gh-amber uppercase">
+                <template x-for="f in availableFamilies()" :key="'mod_gfam_'+f">
+                  <option :value="f" :selected="((descModalRow.family || 'GENERAL').toUpperCase() === f)" x-text="f"></option>
+                </template>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="lbl">Type</label>
+              <select x-model="descModalRow.var_type" @change="descModalRow.var_type = $event.target.value; onGlobalTypeChange(descModalRow, true)" :disabled="!canEdit()" class="inp font-bold" :style="gvlTypeBadgeStyle(descModalRow.var_type)">
+                <option value="float">float</option>
+                <option value="int">int</option>
+                <option value="str">str</option>
+                <option value="bool">bool</option>
+                <option value="time">time</option>
+                <option value="date">date</option>
+                <option value="lookup">lookup</option>
+                <option value="array">array</option>
+                <option value="dataframe">dataframe</option>
+                <option value="json">json</option>
+              </select>
+            </div>
+            <div class="col-span-3">
+              <label class="lbl">Storage</label>
+              <select x-model.number="descModalRow.persistent" @change="descModalRow.persistent = Number($event.target.value); saveGlobalRow(descModalRow)" :disabled="!canEdit()" class="inp font-bold" :class="Number(descModalRow.persistent)===0 ? 'gvl-storage-volatile' : 'gvl-storage-retained'" :style="gvlStorageBadgeStyle(descModalRow.persistent)">
+                <option :value="0">SHM_VOLATILE</option>
+                <option :value="1">RETAINED (SQLite)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Middle Row: Initial / Starting Value, Stale Timeout (ms) & Reset -->
+          <div class="grid grid-cols-12 gap-3 shrink-0">
+            <div class="col-span-5">
+              <label class="lbl">Initial / Starting Value (<code class="text-gh-amber">initial_value</code>)</label>
+              <input autocomplete="off" :type="descModalRow.var_type==='secret' ? 'password' : (descModalRow.var_type==='time' ? 'time' : (descModalRow.var_type==='date' ? 'date' : 'text'))"
+                x-model="descModalRow.initial_value"
+                :disabled="!canEdit()"
+                placeholder="Default / Starting value on boot or reset..."
+                class="inp font-bold text-gh-amber mono-code select-text">
+            </div>
+            <div class="col-span-4">
+              <label class="lbl flex items-center justify-between">
+                <span>Stale Timeout (ms)</span>
+                <span class="px-1.5 py-0.2 rounded text-[9px] font-extrabold border"
+                  :class="descModalRow.quality === 'STALE' ? 'bg-red-500/20 border-red-500/50 text-gh-coral' : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green'"
+                  x-text="descModalRow.quality === 'STALE' ? `STALE (${descModalRow.age_ms || 0}ms)` : 'GOOD'"></span>
+              </label>
+              <input autocomplete="off" id="inp-stale-timeout-ms" type="number" min="0" step="500"
+                x-model.number="descModalRow.stale_timeout_ms"
+                :disabled="!canEdit()"
+                placeholder="0 = Never expires (e.g. 5000)"
+                class="inp font-bold text-gh-cyan mono-code select-text">
+            </div>
+            <div class="col-span-3 flex flex-col justify-end">
+              <button x-show="canOperate()" @click="resetGlobalInitial(descModalRow)" class="w-full py-2 px-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber hover:bg-amber-500/20 font-bold text-xs transition">&#8634; Reset to Initial</button>
+            </div>
+          </div>
+
+          <!-- Single-Writer Ownership Guard (Compile-Time ldc2 Enforcement) -->
+          <div class="p-3 rounded-xl bg-[#070b11] border border-emerald-500/35 space-y-2 shrink-0">
+            <div class="flex items-center justify-between">
+              <label class="lbl mb-0 flex items-center space-x-2">
+                <span class="text-gh-green font-extrabold uppercase tracking-wider">Writer Owner (Single-Writer Law)</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold border"
+                  :class="formatWriterOwnerBadge(descModalRow).cls"
+                  x-text="formatWriterOwnerBadge(descModalRow).text"></span>
+              </label>
+              <span class="text-[10px] text-gh-muted">Enforced at compile time via <code class="text-gh-green">ldc2</code></span>
+            </div>
+            <select x-model="descModalRow.writer_owner"
+              @change="saveGlobalRow(descModalRow)"
+              :disabled="!canEdit()"
+              class="inp font-bold text-xs text-gh-green">
+              <template x-for="wo in gvlWriterOwnerOptions()" :key="'mod_wo_' + wo.value">
+                <option :value="wo.value" :selected="(descModalRow.writer_owner || 'ANY') === wo.value" x-text="wo.label"></option>
+              </template>
+            </select>
+          </div>
+
+          <!-- Network Access Scope Row (Fleet RPC Guard) -->
+          <div class="p-3 rounded-xl bg-[#070b11] border border-gh-border space-y-2 shrink-0">
+            <div class="flex items-center justify-between">
+              <label class="lbl mb-0 flex items-center space-x-2">
+                <span class="text-gh-cyan font-extrabold uppercase tracking-wider">Network Access Scope</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold border uppercase"
+                  :class="(descModalRow.access_scope || 'private') === 'read_write'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green'
+                    : ((descModalRow.access_scope || 'private') === 'read_only'
+                      ? 'bg-sky-500/20 border-sky-500/50 text-gh-cyan'
+                      : 'bg-gh-inset border-gh-border text-gh-muted')"
+                  x-text="(descModalRow.access_scope || 'private') === 'read_write' ? 'RW (External Read/Write)' : ((descModalRow.access_scope || 'private') === 'read_only' ? 'RO (External Read-Only)' : 'PRIV (Local Private)')"></span>
+              </label>
+              <span class="text-[10px] text-gh-muted">Enforced on cross-node <code class="text-gh-cyan">/api/rpc/gvl</code></span>
+            </div>
+            <div class="grid grid-cols-12 gap-2.5 items-center">
+              <div class="col-span-8">
+                <select x-model="descModalRow.access_scope"
+                  @change="saveGlobalRow(descModalRow)"
+                  :disabled="!canEdit()"
+                  class="inp font-bold text-xs"
+                  :class="(descModalRow.access_scope || 'private') === 'read_write' ? 'text-gh-green border-emerald-500/40' : ((descModalRow.access_scope || 'private') === 'read_only' ? 'text-gh-cyan border-sky-500/40' : 'text-gh-muted')">
+                  <option value="private">LOCAL PRIVATE (No External Network Access)</option>
+                  <option value="read_only">EXTERNAL READ-ONLY (Paired Peers Can Read / Subscribe)</option>
+                  <option value="read_write">EXTERNAL READ / WRITE (Paired Peers Can Command / Write)</option>
+                </select>
+              </div>
+              <div class="col-span-4">
+                <button x-show="canEdit()"
+                  @click="setFamilyAccessScope(descModalRow.family || 'GENERAL', descModalRow.access_scope || 'private')"
+                  class="w-full py-2 px-2.5 rounded bg-blue-500/15 border border-blue-500/40 hover:bg-blue-500/25 text-gh-cyan font-extrabold text-[10.5px] transition"
+                  title="Apply this Network Access Scope to all variables in this Family">
+                  Set Family Access Scope (<span x-text="(descModalRow.family || 'GENERAL').toUpperCase()"></span>)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- B.O.B. Executive Exposure & Least-Privilege Tier Policy -->
+          <div class="shrink-0 p-3 rounded-xl bg-[#070b11] border border-gh-steel space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <label class="lbl mb-0 flex items-center space-x-1.5">
+                <span>B.O.B. Executive Exposure</span>
+                <span class="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase border"
+                  :class="(descModalRow.bob_exposure || 'EXCLUDED') === 'BOB_WRITABLE'
+                    ? 'bg-purple-500/20 border-purple-500/50 text-gh-purple'
+                    : ((descModalRow.bob_exposure || 'EXCLUDED') === 'BOB_READABLE'
+                      ? 'bg-amber-500/20 border-amber-500/50 text-gh-amber'
+                      : 'bg-gh-inset border-gh-border text-gh-muted')"
+                  x-text="(descModalRow.bob_exposure || 'EXCLUDED') === 'BOB_WRITABLE' ? 'BOB:RW (Writable)' : ((descModalRow.bob_exposure || 'EXCLUDED') === 'BOB_READABLE' ? 'BOB:RO (Readable)' : 'EXCLUDED (Default Deny)')"></span>
+              </label>
+              <span class="text-[10px] text-gh-muted">Enforced on loopback <code class="text-gh-purple">/api/bob/gvl/set</code></span>
+            </div>
+            <div class="grid grid-cols-12 gap-2.5 items-center">
+              <div class="col-span-5">
+                <select x-model="descModalRow.bob_exposure"
+                  @change="saveGlobalRow(descModalRow)"
+                  :disabled="!canEdit()"
+                  class="inp font-bold text-xs"
+                  :class="(descModalRow.bob_exposure || 'EXCLUDED') === 'BOB_WRITABLE' ? 'text-gh-purple border-purple-500/40' : ((descModalRow.bob_exposure || 'EXCLUDED') === 'BOB_READABLE' ? 'text-gh-amber border-amber-500/40' : 'text-gh-muted')">
+                  <option value="EXCLUDED">EXCLUDED (Default Deny — Hidden from B.O.B.)</option>
+                  <option value="BOB_READABLE">BOB_READABLE (Manifest Read-Only)</option>
+                  <option value="BOB_WRITABLE">BOB_WRITABLE (B.O.B. Can Command / Write)</option>
+                </select>
+              </div>
+              <div class="col-span-3">
+                <select x-model.number="descModalRow.bob_min_tier"
+                  @change="saveGlobalRow(descModalRow)"
+                  :disabled="!canEdit()"
+                  class="inp font-bold text-xs text-gh-amber"
+                  title="Minimum physical-terminal B.O.B. clearance tier required to write this tag">
+                  <option :value="1">Min Tier: L1 OPERATOR</option>
+                  <option :value="2">Min Tier: L2 COMMAND</option>
+                </select>
+              </div>
+              <div class="col-span-4">
+                <button x-show="canEdit()"
+                  @click="setFamilyBobExposure(descModalRow.family || 'GENERAL', descModalRow.bob_exposure || 'EXCLUDED', descModalRow.bob_min_tier || 1)"
+                  class="w-full py-2 px-2.5 rounded bg-purple-500/15 border border-purple-500/40 hover:bg-purple-500/25 text-gh-purple font-extrabold text-[10.5px] transition"
+                  title="Apply this B.O.B. Executive Exposure policy to all variables in this Family">
+                  Set Family B.O.B. Exposure (<span x-text="(descModalRow.family || 'GENERAL').toUpperCase()"></span>)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="shrink-0">
+            <label class="lbl">Live Value (<span x-text="descModalRow.var_type"></span>)</label>
+            <template x-if="descModalRow.var_type==='bool'">
+              <button @click="quickToggleBool(descModalRow)" :class="descModalRow.live_value ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'" class="w-full py-2.5 px-3 rounded border font-bold text-xs" x-text="descModalRow.live_value ? 'TRUE (ON) — Click to Toggle' : 'FALSE (OFF) — Click to Toggle'"></button>
+            </template>
+            <template x-if="descModalRow.var_type==='time' || descModalRow.var_type==='date'">
+              <input autocomplete="off" :type="descModalRow.var_type==='time' ? 'time' : 'date'"
+                x-model="descModalRow._edit_val"
+                @focus="descModalRow._editing=true" @blur="descModalRow._editing=false"
+                :disabled="!canEdit()"
+                class="inp font-bold text-gh-text mono-code select-text">
+            </template>
+            <template x-if="descModalRow.var_type!=='bool' && descModalRow.var_type!=='time' && descModalRow.var_type!=='date'">
+              <textarea x-model="descModalRow._edit_val" @focus="descModalRow._editing=true" @blur="descModalRow._editing=false" :disabled="!canEdit()" rows="5" placeholder="Live variable value..." class="inp font-bold text-gh-text mono-code select-text leading-relaxed"></textarea>
+            </template>
+          </div>
+
+          <!-- Bottom Row: 3x Taller Description Box -->
+          <div class="flex-1 flex flex-col">
+            <label class="lbl">Description &amp; Engineering Notes</label>
+            <textarea x-model="descModalRow.description" :disabled="!canEdit()" rows="8" placeholder="Enter description of what this global variable controls, schema notes, or file path expectations..." class="inp flex-1 text-gh-muted focus:text-gh-text select-text leading-relaxed"></textarea>
+          </div>
+
+          <!-- Modal Footer -->
+          <div class="flex justify-between items-center pt-3 border-t border-gh-border shrink-0">
+            <span class="text-[10px] text-gh-muted" x-text="descModalRow.updated_at ? `Last Updated: ${descModalRow.updated_at}` : 'Ready'"></span>
+            <div class="flex space-x-2">
+              <button x-show="canOperate()" @click="resetGlobalInitial(descModalRow)" class="px-3.5 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber hover:bg-amber-500/20 text-xs font-bold">&#8634; Init</button>
+              <button @click="descModalRow=null" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text text-xs font-bold">Cancel</button>
+              <button x-show="canEdit()" @click="descModalRow._editing=false; saveGlobalRow(descModalRow); descModalRow=null" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Save &amp; Close</button>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- TOP SUB-TAB BAR & PROMINENT FILTER PILL BAR -->
+  <div class="bg-gh-panel border-b border-gh-border px-4 py-2.5 flex justify-between items-center shrink-0 flex-wrap gap-2">
+    <div class="flex items-center space-x-2 flex-wrap gap-y-1.5">
+      <template x-if="popoutMode==='gvl'">
+        <div class="flex items-center space-x-2 pr-2.5 border-r border-gh-border">
+          <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+          <span class="font-extrabold text-gh-green text-xs uppercase tracking-wider">LIVE GVL MONITOR</span>
+        </div>
+      </template>
+      <button @click="gvlSubView='vars'" :class="gvlSubView==='vars' ? 'bg-blue-500/15 border-blue-500/40 text-gh-cyan font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'" class="px-3 py-1.5 rounded-lg border text-xs transition">1. Global Variables (g.*) (<span x-text="filteredGlobals().length"></span>)</button>
+      <button @click="gvlSubView='watchers'" :class="gvlSubView==='watchers' ? 'bg-purple-500/15 border-purple-500/40 text-gh-purple font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'" class="px-3 py-1.5 rounded-lg border text-xs transition">2. Reactive Edge Watchers (<span x-text="state.watchers.length"></span>)</button>
+      <button id="btn-gvl-blackbox" @click="openBlackBoxView()" :class="gvlSubView==='blackbox' ? 'bg-red-500/15 border-red-500/40 text-gh-coral font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'" class="px-3 py-1.5 rounded-lg border text-xs transition flex items-center space-x-1.5">
+        <span>3. Black Box Flight Recorder</span>
+        <span class="px-1.5 py-0.2 rounded bg-red-500/20 text-gh-coral text-[10px] font-extrabold" x-text="(state.flight_recordings || []).length"></span>
+      </button>
+      <button id="btn-gvl-dataframes" @click="openDataFramesView()" :class="gvlSubView==='dataframes' ? 'bg-amber-500/15 border-amber-500/40 text-gh-amber font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'" class="px-3 py-1.5 rounded-lg border text-xs transition flex items-center space-x-1.5">
+        <span>4. DataFrames (Pipeline &amp; Telemetry Tables)</span>
+        <span class="px-1.5 py-0.2 rounded bg-amber-500/20 text-gh-amber text-[10px] font-extrabold" x-text="(state.dataframes || []).length"></span>
+      </button>
+
+      <!-- Clean Filter Pill Bar: User Control Globals | System Telemetry (sys_*) | All Globals -->
+      <div x-show="gvlSubView==='vars'" class="flex items-center space-x-1.5 pl-3 ml-1 border-l border-gh-border text-[11px]">
+        <button @click="gvlTagFilter='USER'"
+          :class="gvlTagFilter==='USER' ? 'bg-emerald-500/20 border-gh-green text-gh-green font-bold shadow-sm' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-2.5 py-1 rounded-lg border transition">
+          User Control Globals (<span x-text="userGlobals().length"></span>)
+        </button>
+        <button @click="gvlTagFilter='SYSTEM'"
+          :class="gvlTagFilter==='SYSTEM' ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-bold shadow-sm' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-2.5 py-1 rounded-lg border transition">
+          System Telemetry (sys_*) (<span x-text="sysGlobals().length"></span>)
+        </button>
+        <button @click="gvlTagFilter='ALL'"
+          :class="gvlTagFilter==='ALL' ? 'bg-blue-500/20 border-gh-cyan text-gh-cyan font-bold shadow-sm' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+          class="px-2.5 py-1 rounded-lg border transition">
+          All Globals (<span x-text="(state.globals||[]).length"></span>)
+        </button>
+        <label class="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border cursor-pointer transition select-none"
+          :class="gvlShowRawSystemSlots ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-bold' : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text'"
+          title="Toggle auto-synthesized internal plumbing slots (MOTION.*, AXIS.*, CYL.*, MOVER.*, LOOP.*, FSM.*)">
+          <input type="checkbox" x-model="gvlShowRawSystemSlots" class="w-3 h-3 rounded accent-amber-500">
+          <span>Show raw system slots (<span x-text="rawPlumbingGlobalsCount()"></span>)</span>
+        </label>
+      </div>
+    </div>
+    <div class="flex items-center space-x-2">
+      <button x-show="typeof forcedGlobalsCount === 'function' && forcedGlobalsCount() > 0 && canOperate()"
+        @click="unforceAllGlobals()"
+        class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-[0_0_10px_rgba(245,158,11,0.35)] transition flex items-center space-x-1.5"
+        title="Release all active TwinCAT-style variable forces">
+        <span>⚠ Release All Forces (<span x-text="forcedGlobalsCount()"></span>)</span>
+      </button>
+      <button id="btn-capture-blackbox" @click="captureFlightSnapshot()" :disabled="flightCaptureBusy"
+        class="px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs transition flex items-center space-x-1.5"
+        title="Dump the 150-Frame Pre-Fault Ring Buffer to Black Box SQLite Storage">
+        <span x-text="flightCaptureBusy ? '⏳ Capturing...' : '🔴 Capture Black Box Snapshot'"></span>
+      </button>
+      <button x-show="popoutMode !== 'gvl'" @click="openPopoutWindow('gvl')"
+        class="px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/35 hover:bg-blue-500/20 text-gh-cyan font-bold text-xs transition"
+        title="Open Live GVL &amp; Watchers Monitor in a Standalone Multi-Monitor Window">
+        ↗ Pop Out GVL Monitor
+      </button>
+      <button x-show="canEdit() && gvlSubView==='vars'" @click="saveAllGlobalRows()"
+        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow transition flex items-center space-x-1.5"
+        title="Batch-save all modified or newly added Global Variables">
+        <span>✓ Save All</span>
+      </button>
+      <button x-show="canEdit() && gvlSubView==='vars'" @click="addGlobalRow()" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-gh-green hover:bg-emerald-500/25 font-bold text-xs transition">+ Add Global Row</button>
+      <button x-show="canEdit() && gvlSubView==='watchers'" @click="addWatcherRow()" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-gh-green hover:bg-emerald-500/25 font-bold text-xs transition">+ Add Watcher Row</button>
+      <button x-show="canEdit() && gvlSubView==='dataframes'" @click="createNewDataFrameDraft()" class="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-gh-amber hover:bg-amber-500/25 font-bold text-xs transition">+ New DataFrame Table</button>
+    </div>
+  </div>
+
+  <!-- 1. GLOBAL VARIABLES VIEW (LEFT FAMILIES RAIL + MAIN TABLE) -->
+  <div x-show="gvlSubView==='vars'" class="flex-1 flex overflow-hidden font-mono text-xs">
+    <!-- LEFT COLUMN: FAMILIES FILTER RAIL MATCHING FUNCTION BLOCKS -->
+    <div id="gvl-families-rail" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+      <div class="p-2.5 border-b border-gh-border bg-[#05080d]">
+        <input autocomplete="off" spellcheck="false" x-model="gvlSearch" type="text" placeholder="Filter globals or notes..." class="inp py-1.5 px-2.5 text-[11px]">
+      </div>
+
+      <!-- Families Rail Header -->
+      <div class="px-3 py-2 border-b border-gh-border flex items-center justify-between bg-[#070a10]">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">FAMILIES</span>
+        <button x-show="canEdit()" @click="promptNewGvlFamily()" class="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber hover:bg-amber-500/20 text-[10px] font-bold transition">+ New Family</button>
+      </div>
+
+      <!-- Families List -->
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <button @click="selectedGvlFamily='ALL'"
+          :class="selectedGvlFamily==='ALL' ? 'bg-blue-500/15 border-gh-cyan text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full shrink-0 bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+            <span class="truncate text-xs">All Families</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold" x-text="gvlBaseGlobals().length"></span>
+        </button>
+
+        <template x-for="fm in gvlFamilyStats()" :key="'gvl_fam_' + fm.name">
+          <div @click="selectedGvlFamily=fm.name"
+            :class="selectedGvlFamily===fm.name ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-text/85 hover:bg-white/[0.03] hover:text-white'"
+            class="group w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between cursor-pointer transition">
+            <div class="flex items-center space-x-2 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0" :class="fm.dotClass"></span>
+              <span class="truncate text-[11.5px] uppercase tracking-wide" x-text="fm.name"></span>
+            </div>
+            <div class="flex items-center space-x-1 shrink-0">
+              <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-muted font-bold" x-text="fm.count"></span>
+              <button x-show="canEdit() && fm.name !== 'GENERAL'" @click.stop="deleteFamily(fm.name)"
+                title="Delete Family"
+                class="opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/25 text-gh-coral text-[9.5px] font-bold transition">
+                ✕
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Rail Footer Actions (Matching Function Blocks) -->
+      <div class="p-2.5 border-t border-gh-border bg-[#05080d] space-y-1.5">
+        <button x-show="canEdit()" @click="addGlobalRow()"
+          class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition flex items-center justify-center space-x-1.5">
+          <span>+ New Global Variable</span>
+        </button>
+        <button @click="studioManageFamiliesModal=true"
+          class="w-full py-1.5 px-3 rounded-xl bg-[#0b1017] border border-gh-border hover:border-gh-amber text-gh-amber font-bold text-[11px] transition">
+          ⚙ Manage Families (<span x-text="availableFamilies().length"></span>)
+        </button>
+      </div>
+    </div>
+
+    <!-- MAIN GLOBAL VARIABLES TABLE -->
+    <div class="flex-1 overflow-y-auto p-4 space-y-2.5">
+      <!-- Family Bulk Access Scope Bar when a specific family is selected -->
+      <div x-show="selectedGvlFamily !== 'ALL' && canEdit()" x-cloak
+        class="px-3.5 py-2 rounded-xl bg-[#090e16] border border-gh-border flex items-center justify-between flex-wrap gap-2">
+        <div class="flex items-center space-x-2">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-gh-amber" x-text="`FAMILY: ${selectedGvlFamily}`"></span>
+          <span class="text-[10px] text-gh-muted">— Set Family Access Scope (Fleet RPC):</span>
+        </div>
+        <div class="flex items-center space-x-1.5">
+          <button @click="setFamilyAccessScope(selectedGvlFamily, 'private')"
+            class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-muted text-gh-muted hover:text-white text-[10px] font-extrabold transition">
+            Set Family PRIV (Local Private)
+          </button>
+          <button @click="setFamilyAccessScope(selectedGvlFamily, 'read_only')"
+            class="px-2.5 py-1 rounded bg-sky-500/15 border border-sky-500/40 hover:bg-sky-500/25 text-gh-cyan text-[10px] font-extrabold transition">
+            Set Family RO (External Read-Only)
+          </button>
+          <button @click="setFamilyAccessScope(selectedGvlFamily, 'read_write')"
+            class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 text-gh-green text-[10px] font-extrabold transition">
+            Set Family RW (External Read / Write)
+          </button>
+        </div>
+      </div>
+
+      <!-- Contextual Multi-Select Bulk Action Bar -->
+      <div id="gvl-bulk-action-bar"
+        x-show="canEdit() && selectedGlobalsCount() > 0" x-cloak
+        class="px-3.5 py-2 rounded-xl bg-red-500/[0.08] border border-red-500/40 flex items-center justify-between flex-wrap gap-2 shadow-sm">
+        <div class="flex items-center space-x-2.5">
+          <span class="px-2 py-0.5 rounded bg-red-500/20 border border-red-500/45 text-gh-coral text-[11px] font-extrabold"
+            x-text="`${selectedGlobalsCount()} selected`"></span>
+          <span class="text-[10.5px] text-gh-muted">Tip: Hold <kbd class="px-1 py-0.2 rounded bg-gh-inset border border-gh-border text-gh-text font-bold">Shift</kbd> + Click a row checkbox to select a contiguous range</span>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button type="button" @click="clearGlobalSelection()"
+            class="px-3 py-1 rounded-lg bg-gh-inset border border-gh-border hover:border-gh-steel text-gh-muted hover:text-gh-text font-bold text-[11px] transition">
+            Clear Selection
+          </button>
+          <button id="btn-gvl-bulk-delete" type="button" @click="confirmBulkDeleteGlobals()"
+            class="px-3.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-extrabold text-[11px] shadow transition">
+            <span x-text="`Delete Selected (${selectedGlobalsCount()})`"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="border border-gh-border rounded-xl overflow-hidden bg-gh-panel/40 shadow-lg">
+        <table id="gvl-variables-table" class="w-full table-fixed text-left border-collapse">
+          <thead class="bg-[#0d131c] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border sticky top-0 z-10">
+            <tr>
+              <th id="th-gvl-select" class="py-2.5 px-2.5 w-9 text-center">
+                <input id="gvl-select-all-checkbox" type="checkbox"
+                  :checked="areAllVisibleGlobalsSelected()"
+                  :disabled="!canEdit() || selectableFilteredGlobals().length === 0"
+                  x-effect="$el.indeterminate = areSomeVisibleGlobalsSelected()"
+                  @click.stop="toggleSelectAllVisibleGlobals($event)"
+                  title="Select or deselect all currently visible (filtered) globals"
+                  class="w-3.5 h-3.5 rounded accent-red-500 cursor-pointer disabled:opacity-40 align-middle">
+              </th>
+              <th id="th-gvl-id" class="py-2.5 px-3 w-48">Global Variable ID</th>
+              <th id="th-gvl-family" class="py-2.5 px-2 w-32">Family</th>
+              <th id="th-gvl-writer" class="py-2.5 px-2 w-36">Writer Owner</th>
+              <th id="th-gvl-type" class="py-2.5 px-2 w-24">Type</th>
+              <th id="th-gvl-storage" class="py-2.5 px-2 w-28">Storage</th>
+              <th id="th-gvl-live" class="py-2.5 px-3 w-52">Live Value</th>
+              <th id="th-gvl-init" class="py-2.5 px-2.5 w-32">Initial Value</th>
+              <th id="th-gvl-desc" class="py-2.5 px-3">Description / Notes</th>
+              <th id="th-gvl-used" class="py-2.5 px-3 w-48">Used In</th>
+              <th id="th-gvl-actions" class="py-2.5 px-3 w-56 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gh-border/50">
+            <template x-for="g in filteredGlobals()" :key="g._uid || g._orig_name || g.name">
+              <tr :data-gvl-row="g._orig_name || g.name" @click="selGlobal=g.name" :class="g.forced ? 'bg-amber-500/[0.10] border-l-2 border-l-gh-amber' : (isGlobalRowSelected(g) ? 'bg-red-500/[0.08]' : (selGlobal===g.name ? 'bg-emerald-500/[0.05]' : 'hover:bg-white/[0.02]'))">
+                <!-- 0. ROW MULTI-SELECT CHECKBOX (SHIFT+CLICK RANGE SUPPORTED) -->
+                <td class="py-2 px-2.5 w-9 text-center" @click.stop>
+                  <input type="checkbox"
+                    :checked="isGlobalRowSelected(g)"
+                    :disabled="!canEdit() || isReservedSysGlobalUI(g)"
+                    @click.stop="toggleSelectGlobalRow(g, $event)"
+                    :title="isReservedSysGlobalUI(g) ? 'Reserved system telemetry tag' : 'Click to toggle · Shift+Click to select range'"
+                    class="w-3.5 h-3.5 rounded accent-red-500 cursor-pointer disabled:opacity-30 align-middle">
+                </td>
+                <!-- 1. GLOBAL VARIABLE ID + TAG QUALITY BADGE -->
+                <td class="py-2 px-3 w-48">
+                  <div class="flex items-center space-x-1">
+                    <span class="text-gh-muted font-bold shrink-0">g.</span>
+                    <input autocomplete="off" spellcheck="false" x-model="g.name" @focus="g._editing=true" @blur="g._editing=false; saveGlobalRow(g)" @keydown.enter="g._editing=false; saveGlobalRow(g)" :disabled="!canEdit()" class="inp py-1 px-1.5 text-gh-cyan font-bold flex-1 min-w-0">
+                    <span x-show="g.forced"
+                      class="px-1.5 py-0.5 rounded bg-amber-500 text-black text-[9px] font-extrabold uppercase shrink-0 shadow-[0_0_6px_rgba(245,158,11,0.45)]"
+                      title="Variable is FORCED — PLC Function Block writes are locked out">FORCED</span>
+                    <button @click.stop="openGvlModal(g)"
+                      :title="g.quality === 'STALE' ? `STALE (${g.age_ms || 0}ms > ${g.stale_timeout_ms}ms timeout) — Click to configure watchdog` : (g.stale_timeout_ms > 0 ? `GOOD (Watchdog: ${g.stale_timeout_ms}ms) — Click to configure` : 'GOOD (No expiry) — Click to configure Stale Timeout')"
+                      :class="g.quality === 'STALE'
+                        ? 'bg-red-500/20 border-red-500/50 text-gh-coral animate-pulse'
+                        : 'bg-emerald-500/15 border-emerald-500/40 text-gh-green'"
+                      class="gvl-quality-badge px-1.5 py-0.5 rounded border text-[9px] font-extrabold shrink-0 transition"
+                      x-text="g.quality === 'STALE' ? 'STALE' : 'GOOD'"></button>
+                    <button @click.stop="openGvlModal(g)"
+                      :title="(g.access_scope || 'private') === 'read_write'
+                        ? 'Network Access Scope: EXTERNAL READ / WRITE (Paired peers can read & write) — Click to configure in Inspector'
+                        : ((g.access_scope || 'private') === 'read_only'
+                          ? 'Network Access Scope: EXTERNAL READ-ONLY (Paired peers can read) — Click to configure in Inspector'
+                          : 'Network Access Scope: LOCAL PRIVATE (No external network access) — Click to configure in Inspector')"
+                      :class="(g.access_scope || 'private') === 'read_write'
+                        ? 'bg-emerald-500/15 border-emerald-500/45 text-gh-green'
+                        : ((g.access_scope || 'private') === 'read_only'
+                          ? 'bg-sky-500/15 border-sky-500/45 text-gh-cyan'
+                          : 'bg-gh-inset border-gh-border text-gh-muted/80')"
+                      class="px-1 py-0.5 rounded border text-[8.5px] font-extrabold shrink-0 transition"
+                      x-text="(g.access_scope || 'private') === 'read_write' ? 'RW' : ((g.access_scope || 'private') === 'read_only' ? 'RO' : 'PRIV')"></button>
+                    <button x-show="(g.bob_exposure || 'EXCLUDED') !== 'EXCLUDED'"
+                      @click.stop="openGvlModal(g)"
+                      :title="(g.bob_exposure || 'EXCLUDED') === 'BOB_WRITABLE'
+                        ? `B.O.B. Executive Exposure: BOB_WRITABLE (Min Tier L${g.bob_min_tier || 1}) — Click to configure`
+                        : 'B.O.B. Executive Exposure: BOB_READABLE — Click to configure'"
+                      :class="(g.bob_exposure || 'EXCLUDED') === 'BOB_WRITABLE'
+                        ? 'bg-purple-500/20 border-purple-500/50 text-gh-purple'
+                        : 'bg-amber-500/15 border-amber-500/45 text-gh-amber'"
+                      class="px-1 py-0.5 rounded border text-[8.5px] font-extrabold shrink-0 transition"
+                      x-text="(g.bob_exposure || 'EXCLUDED') === 'BOB_WRITABLE' ? 'BOB:RW' : 'BOB:RO'"></button>
+                  </div>
+                </td>
+
+                <!-- 1B. FAMILY -->
+                <td class="py-2 px-2 w-32">
+                  <select :value="(g.family || 'GENERAL').toUpperCase()"
+                    @focus="g._editing=true"
+                    @blur="g._editing=false"
+                    @change="g._editing=false; g.family = $event.target.value; saveGlobalRow(g)"
+                    :disabled="!canEdit()"
+                    class="inp py-1 px-1.5 font-bold text-gh-amber uppercase">
+                    <template x-for="f in availableFamilies()" :key="'row_gfam_' + f">
+                      <option :value="f" :selected="((g.family || 'GENERAL').toUpperCase() === f)" x-text="f"></option>
+                    </template>
+                  </select>
+                </td>
+
+                <!-- 1C. WRITER OWNER (SINGLE-WRITER LAW) -->
+                <td class="py-2 px-2 w-36">
+                  <select :value="g.writer_owner || 'ANY'"
+                    @focus="g._editing=true"
+                    @blur="g._editing=false"
+                    @change="g._editing=false; g.writer_owner = $event.target.value; saveGlobalRow(g)"
+                    :disabled="!canEdit()"
+                    class="inp py-1 px-1.5 font-bold text-[10.5px]"
+                    :class="(g.writer_owner || 'ANY') === 'ANY' ? 'text-gh-muted' : ((g.writer_owner || '').startsWith('BLOCK:') ? 'text-gh-green' : ((g.writer_owner || '') === 'HMI' ? 'text-gh-purple' : 'text-gh-cyan'))">
+                    <template x-for="wo in gvlWriterOwnerOptions()" :key="'row_wo_' + wo.value">
+                      <option :value="wo.value" :selected="(g.writer_owner || 'ANY') === wo.value" x-text="wo.label"></option>
+                    </template>
+                  </select>
+                </td>
+
+              <!-- 2. TYPE -->
+              <td class="py-2 px-2 w-24">
+                <select x-model="g.var_type" @focus="g._editing=true" @blur="g._editing=false" @change="g._editing=false; g.var_type = $event.target.value; onGlobalTypeChange(g, true)" :disabled="!canEdit()" class="inp py-1 px-1.5 font-bold" :style="gvlTypeBadgeStyle(g.var_type)">
+                  <option value="float">float</option>
+                  <option value="int">int</option>
+                  <option value="str">str</option>
+                  <option value="bool">bool</option>
+                  <option value="time">time</option>
+                  <option value="date">date</option>
+                  <option value="lookup">lookup</option>
+                  <option value="array">array</option>
+                  <option value="dataframe">dataframe</option>
+                  <option value="json">json</option>
+                </select>
+              </td>
+
+              <!-- 3. STORAGE -->
+              <td class="py-2 px-2 w-28">
+                <select x-model.number="g.persistent" @focus="g._editing=true" @blur="g._editing=false" @change="g._editing=false; g.persistent = Number($event.target.value); saveGlobalRow(g)" :disabled="!canEdit()" class="inp py-1 px-1.5 font-bold" :class="Number(g.persistent)===0 ? 'gvl-storage-volatile' : 'gvl-storage-retained'" :style="gvlStorageBadgeStyle(g.persistent)">
+                  <option :value="0">SHM_VOLATILE</option>
+                  <option :value="1">RETAINED</option>
+                </select>
+              </td>
+
+              <!-- 4. LIVE VALUE (CAPPED AT w-56 / 224px) -->
+              <td class="py-2 px-3 w-56">
+                <template x-if="g.var_type==='bool'">
+                  <button @click.stop="quickToggleBool(g)" :class="g.live_value ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'" class="w-full py-1 px-2.5 rounded border font-bold text-[11px]" x-text="g.live_value ? 'TRUE (ON)' : 'FALSE (OFF)'"></button>
+                </template>
+                <template x-if="g.var_type!=='bool'">
+                  <input autocomplete="off" :type="g.var_type==='secret' ? 'password' : (g.var_type==='time' ? 'time' : (g.var_type==='date' ? 'date' : 'text'))"
+                    :data-gvl-live-input="g._orig_name || g.name"
+                    :value="g._live_editing ? g._edit_val : displayGvlVal(g)"
+                    @input="g._live_editing = true; g._edit_val = $event.target.value"
+                    @focus="g._live_editing = true; g._editing = true; g._edit_val = $event.target.value"
+                    @blur="const prevDisp = displayGvlVal(g); g._live_editing = false; g._editing = false; if (String($event.target.value ?? '') !== String(prevDisp ?? '')) { g._edit_val = $event.target.value; saveGlobalRow(g); }"
+                    @change="if (g.var_type==='time' || g.var_type==='date') { g._live_editing=false; g._editing=false; saveGlobalRow(g); }"
+                    @keydown.enter="g._live_editing=false; g._editing=false; g._edit_val = $event.target.value; saveGlobalRow(g); $event.target.blur()"
+                    :disabled="!canEdit()"
+                    class="inp py-1 px-2.5 font-bold text-gh-text w-full">
+                </template>
+              </td>
+
+              <!-- 5. INITIAL VALUE (w-36 / 144px) -->
+              <td class="py-2 px-2.5 w-36">
+                <input autocomplete="off" :type="g.var_type==='secret' ? 'password' : (g.var_type==='time' ? 'time' : (g.var_type==='date' ? 'date' : 'text'))"
+                  x-model="g.initial_value"
+                  @focus="g._editing=true" @blur="g._editing=false; saveGlobalRow(g)"
+                  @change="if (g.var_type==='time' || g.var_type==='date') { g._editing=false; saveGlobalRow(g); }"
+                  @keydown.enter="g._editing=false; saveGlobalRow(g)"
+                  :disabled="!canEdit()"
+                  placeholder="Init / Default..."
+                  class="inp py-1 px-2 font-bold text-gh-amber w-full">
+              </td>
+
+              <!-- 6. INLINE DESCRIPTION / NOTES -->
+              <td class="py-2 px-3">
+                <input autocomplete="off" spellcheck="false" type="text"
+                  x-model="g.description"
+                  @focus="g._editing=true"
+                  @blur="g._editing=false; saveGlobalRow(g)"
+                  @keydown.enter="g._editing=false; saveGlobalRow(g)"
+                  :disabled="!canEdit()"
+                  placeholder="Add description or engineering notes..."
+                  class="inp py-1 px-2.5 text-gh-muted focus:text-gh-text w-full">
+              </td>
+
+              <!-- 7. USED IN (CLICKABLE FUNCTION BLOCK & HMI WIDGET REFERENCE BADGES) -->
+              <td class="py-2 px-3 w-56">
+                <div class="flex flex-wrap items-center gap-1 max-h-12 overflow-y-auto">
+                  <template x-for="ref in globalUsedInRefs(g)" :key="ref.key">
+                    <button @click.stop="openGlobalRef(ref)"
+                      :title="ref.title"
+                      :class="ref.type==='block'
+                        ? 'bg-blue-500/10 border-blue-500/30 text-gh-cyan hover:border-gh-cyan'
+                        : (ref.type==='hmi'
+                          ? 'bg-purple-500/10 border-purple-500/30 text-gh-purple hover:border-gh-purple'
+                          : 'bg-emerald-500/10 border-emerald-500/30 text-gh-green hover:border-gh-green')"
+                      class="gvl-ref-badge px-1.5 py-0.5 rounded border text-[9.5px] font-bold truncate max-w-[195px] transition"
+                      x-text="ref.label"></button>
+                  </template>
+                  <template x-if="!globalUsedInRefs(g).length">
+                    <span class="text-[10px] text-gh-muted/60 italic">Unbound</span>
+                  </template>
+                </div>
+              </td>
+
+              <!-- 8. ACTIONS -->
+              <td class="py-2 px-3 w-56 text-right">
+                <div class="inline-flex items-center justify-end space-x-1">
+                  <button @click.stop="openGvlModal(g)"
+                    :title="g.description ? `Description: ${g.description}` : 'Expand Variable Inspector'"
+                    :class="g.description ? 'text-gh-cyan border-gh-steel hover:border-gh-cyan bg-gh-inset' : 'text-gh-muted border-gh-border hover:border-gh-accent bg-gh-inset/60'"
+                    class="inline-flex items-center justify-center w-6 h-6 rounded border transition shrink-0">
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+                    </svg>
+                  </button>
+                  <button x-show="canOperate()" @click.stop="resetGlobalInitial(g)" title="Reset Live Value to Initial Value" class="px-1.5 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber hover:bg-amber-500/20 font-bold text-[10px] transition">&#8634; Init</button>
+                  <button x-show="canEdit()" @click.stop="saveGlobalRow(g)" class="px-2 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green hover:bg-emerald-500/20 font-bold text-[10px] transition">Save</button>
+                  <button x-show="canOperate()" @click.stop="toggleForceGlobal(g)"
+                    :class="g.forced
+                      ? 'bg-amber-500 text-black border-amber-400 font-extrabold shadow-[0_0_8px_rgba(245,158,11,0.45)]'
+                      : 'bg-amber-500/10 border-amber-500/35 text-gh-amber hover:bg-amber-500/20 font-bold'"
+                    class="px-2 py-1 rounded border text-[10px] transition"
+                    :title="g.forced ? 'Variable is FORCED (PLC writes ignored) — Click to Unforce' : 'TwinCAT-style Force: Lock this variable to its current value and ignore PLC block writes'"
+                    x-text="g.forced ? 'Forced (Unforce)' : 'Force'"></button>
+                  <button x-show="canEdit()" @click.stop="deleteGlobalRow(g)" class="px-1.5 py-1 rounded bg-red-500/10 border border-red-500/30 text-gh-coral hover:bg-red-500/20 font-bold text-[10px] transition">Del</button>
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+        <div x-show="canEdit()" class="p-2 bg-gh-inset/60 border-t border-gh-border">
+          <button @click="addGlobalRow()" class="w-full py-1.5 rounded border border-dashed border-gh-steel hover:border-gh-green text-gh-green hover:bg-emerald-500/10 font-bold text-xs transition">+ Add Global Variable Row</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. REACTIVE EDGE WATCHERS TABLE -->
+  <div x-show="gvlSubView==='watchers'" class="flex-1 overflow-y-auto p-4">
+    <div class="border border-gh-border rounded-lg overflow-hidden bg-gh-panel/40">
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-[#0d131c] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border sticky top-0 z-10">
+          <tr><th class="py-2.5 px-3 w-44">Watcher ID</th><th class="py-2.5 px-3 w-48">Watch Global (g.*)</th><th class="py-2.5 px-3 w-40">Edge Condition</th><th class="py-2.5 px-3 w-28">Threshold</th><th class="py-2.5 px-3">Target Block</th><th class="py-2.5 px-3 w-32">Triggers</th><th class="py-2.5 px-3 w-36 text-right">Actions</th></tr>
+        </thead>
+        <tbody class="divide-y divide-gh-border/50">
+          <template x-for="w in state.watchers" :key="w.id">
+            <tr class="hover:bg-white/[0.02]">
+              <td class="py-2 px-3"><input autocomplete="off" spellcheck="false" x-model="w.name" :disabled="!canEdit()" class="inp py-1 px-2 font-bold text-gh-purple"></td>
+              <td class="py-2 px-3"><select x-model="w.var_name" :disabled="!canEdit()" class="inp py-1 px-2 text-gh-cyan font-bold"><option value="">-- Select g.* --</option><template x-for="g in state.globals" :key="(g.family||'GENERAL')+'.'+g.name"><option :value="w.var_name === g.name && (g.family||'GENERAL').toUpperCase() === 'GENERAL' ? g.name : `${(g.family||'GENERAL').toLowerCase()}.${g.name}`" :selected="w.var_name === `${(g.family||'GENERAL').toLowerCase()}.${g.name}` || (w.var_name === g.name && ((g.family||'GENERAL').toUpperCase() === 'GENERAL' || state.globals.filter(x => x.name === g.name).length === 1))" x-text="`g.${(g.family||'GENERAL').toLowerCase()}.${g.name} (${g.var_type||g.type||'float'})`"></option></template></select></td>
+              <td class="py-2 px-3"><select x-model="w.condition" :disabled="!canEdit()" class="inp py-1 px-2 text-gh-amber font-bold"><option value="ON_CHANGE">ON_CHANGE</option><option value="RISING_EDGE">RISING_EDGE</option><option value="FALLING_EDGE">FALLING_EDGE</option><option value="ABOVE_THRESHOLD">ABOVE_THRESHOLD</option><option value="BELOW_THRESHOLD">BELOW_THRESHOLD</option></select></td>
+              <td class="py-2 px-3"><input autocomplete="off" spellcheck="false" x-model="w.threshold" :disabled="!canEdit()" placeholder="Opt" class="inp py-1 px-2"></td>
+              <td class="py-2 px-3"><select x-model="w.target_block" :disabled="!canEdit()" class="inp py-1 px-2 text-gh-green font-bold"><option value="">-- Target Block --</option><template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="w.target_block===b.name" x-text="b.name"></option></template></select></td>
+              <td class="py-2 px-3 text-gh-muted text-[11px]" x-text="`#${w.trigger_count||0} (${w.last_triggered||'NEVER'})`"></td>
+              <td class="py-2 px-3 text-right">
+                <div x-show="canEdit()" class="grid grid-cols-2 gap-1.5 w-32 ml-auto">
+                  <button @click="saveWatcherRow(w)" class="py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green hover:bg-emerald-500/20 font-bold text-[11px] transition">Save</button>
+                  <button @click="deleteWatcherRow(w)" class="py-1 rounded bg-red-500/10 border border-red-500/30 text-gh-coral hover:bg-red-500/20 font-bold text-[11px] transition">Del</button>
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+      <div x-show="canEdit()" class="p-2 bg-gh-inset/60 border-t border-gh-border">
+        <button @click="addWatcherRow()" class="w-full py-1.5 rounded border border-dashed border-gh-steel hover:border-gh-purple text-gh-purple hover:bg-purple-500/10 font-bold text-xs transition">+ Add Reactive Edge Watcher Row</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. BLACK BOX FAULT FLIGHT RECORDER (150-FRAME RING BUFFER & TIMELINE SCRUBBER) -->
+  <div x-show="gvlSubView==='blackbox'" class="flex-1 flex overflow-hidden">
+    <!-- Left Rail: Captured Flight Recordings List -->
+    <div class="w-72 border-r border-gh-border bg-gh-panel/50 flex flex-col shrink-0">
+      <div class="p-3 border-b border-gh-border flex items-center justify-between">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-gh-coral">Captured Dumps</div>
+          <div class="text-[10px] text-gh-muted">Latest 20 ring buffer dumps</div>
+        </div>
+        <button id="btn-capture-blackbox-rail" @click="captureFlightSnapshot()" :disabled="flightCaptureBusy"
+          class="px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-500/50 hover:bg-red-500/30 text-gh-coral font-extrabold text-[10px] transition">
+          🔴 Capture
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-2 space-y-1.5">
+        <template x-for="rec in (state.flight_recordings || [])" :key="'frec_' + rec.id">
+          <button @click="selectFlightRecording(rec)"
+            :class="(currentFlightRecording() && currentFlightRecording().id === rec.id)
+              ? 'bg-red-500/15 border-red-500/50 text-gh-text shadow-md'
+              : 'bg-gh-inset/50 border-gh-border/70 text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+            class="flight-rec-item w-full text-left p-2.5 rounded-xl border transition space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-xs text-gh-coral" x-text="`Recording #${rec.id}`"></span>
+              <span class="px-1.5 py-0.5 rounded bg-gh-canvas border border-gh-border text-[9.5px] font-bold text-gh-cyan" x-text="`${rec.frame_count || (rec.frames ? rec.frames.length : 0)} frames`"></span>
+            </div>
+            <div class="text-[11px] font-bold text-gh-text truncate" :title="rec.trigger_reason" x-text="rec.trigger_reason"></div>
+            <div class="text-[10px] text-gh-muted font-mono" x-text="rec.recorded_at"></div>
+          </button>
+        </template>
+      </div>
+    </div>
+
+    <!-- Right Workspace: Interactive Timeline Scrubber & Exact Frame State Inspector -->
+    <div class="flex-1 overflow-y-auto p-5 space-y-4">
+      <!-- Top Recording Banner -->
+      <div class="bg-gh-panel border border-gh-steel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center space-x-2">
+            <span class="px-2 py-0.5 rounded bg-red-500/20 border border-red-500/40 text-gh-coral text-[10px] font-extrabold uppercase">Black Box Flight Recorder</span>
+            <span class="text-sm font-extrabold text-gh-text" x-text="currentFlightRecording() ? `Recording #${currentFlightRecording().id} — ${currentFlightRecording().trigger_reason}` : 'No Recording Selected'"></span>
+          </div>
+          <p class="text-[11px] text-gh-muted mt-1">
+            150-frame in-memory circular ring buffer automatically freezes to SQLite on High/Low alarm trips, unhandled block faults, or manual operator capture.
+          </p>
+        </div>
+        <button id="btn-capture-blackbox-main" @click="captureFlightSnapshot()" :disabled="flightCaptureBusy"
+          class="px-4 py-2 rounded-xl bg-red-500 hover:bg-red-400 text-white font-extrabold text-xs shadow-lg transition flex items-center space-x-1.5">
+          <span x-text="flightCaptureBusy ? '⏳ Capturing Ring Buffer...' : '🔴 Capture Black Box Snapshot'"></span>
+        </button>
+      </div>
+
+      <!-- Interactive Timeline Scrubber Slider Card -->
+      <div class="bg-gh-panel border border-gh-steel rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center space-x-3">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-gh-cyan">Timeline Scrubber</span>
+            <span id="flight-frame-badge" class="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-gh-cyan font-mono font-extrabold text-xs"
+              x-text="`Frame ${currentFlightFrames().length ? (flightFrameIdx + 1) : 0} / ${currentFlightFrames().length}`"></span>
+            <span id="flight-timestamp-badge" class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-gh-amber font-mono font-extrabold text-xs"
+              x-text="`⏱ ${currentFlightFrame().time_str || '--:--:--.---'} (Tick #${currentFlightFrame().tick ?? 0})`"></span>
+          </div>
+          <div class="flex items-center space-x-1.5 text-xs font-bold">
+            <button @click="flightFrameIdx = 0" class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-muted hover:text-gh-text">⏮ Frame 1</button>
+            <button @click="flightFrameIdx = Math.max(0, Number(flightFrameIdx || 0) - 1)" class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-muted hover:text-gh-text">◀ -1</button>
+            <button @click="flightFrameIdx = Math.min(Math.max(0, currentFlightFrames().length - 1), Number(flightFrameIdx || 0) + 1)" class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-muted hover:text-gh-text">+1 ▶</button>
+            <button @click="flightFrameIdx = Math.max(0, currentFlightFrames().length - 1)" class="px-2.5 py-1 rounded bg-red-500/15 border border-red-500/40 text-gh-coral hover:bg-red-500/25">⏭ Fault Instant</button>
+          </div>
+        </div>
+
+        <div class="px-1 pt-1">
+          <input id="flight-timeline-slider" type="range"
+            min="0"
+            :max="Math.max(0, currentFlightFrames().length - 1)"
+            x-model.number="flightFrameIdx"
+            class="w-full h-2.5 bg-[#04070b] rounded-lg cursor-pointer accent-red-500">
+          <div class="flex justify-between text-[10px] font-mono text-gh-muted mt-1">
+            <span x-text="currentFlightFrames().length ? `Start: Frame 1 (${currentFlightFrames()[0].time_str})` : 'Start'"></span>
+            <span>Scrub backward/forward in time to inspect pre-fault sensor &amp; relay states</span>
+            <span class="text-gh-coral font-bold" x-text="currentFlightFrames().length ? `Trigger: Frame ${currentFlightFrames().length} (${currentFlightFrames()[currentFlightFrames().length - 1].time_str})` : 'End'"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scrubbed Digital I/O Relays & Inputs Strip (DO_0..DO_3 & DI_0..DI_3) -->
+      <div class="bg-gh-panel border border-gh-steel rounded-2xl p-4 space-y-2.5">
+        <div class="text-xs font-extrabold uppercase tracking-wider text-gh-text">Hardware Digital I/O State at Scrubbed Instant</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 font-mono">
+          <template x-for="ch in ['DO_0', 'DO_1', 'DO_2', 'DO_3', 'DI_0', 'DI_1', 'DI_2', 'DI_3']" :key="'f_io_' + ch">
+            <div class="p-2.5 rounded-xl border flex flex-col justify-between"
+              :class="((ch.startsWith('DO') ? (currentFlightFrame().do && currentFlightFrame().do[ch]) : (currentFlightFrame().di && currentFlightFrame().di[ch])) ? 'bg-emerald-500/15 border-emerald-500/50 text-gh-green' : 'bg-[#04070b] border-gh-border text-gh-muted')">
+              <div class="text-[10px] font-extrabold uppercase" x-text="ch"></div>
+              <div class="text-xs font-extrabold mt-1"
+                x-text="((ch.startsWith('DO') ? (currentFlightFrame().do && currentFlightFrame().do[ch]) : (currentFlightFrame().di && currentFlightFrame().di[ch])) ? '● ON (1)' : '○ OFF (0)')"></div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <!-- Scrubbed Global Variables Table -->
+      <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel/60">
+        <div class="px-4 py-2.5 bg-[#080c12] border-b border-gh-border flex items-center justify-between">
+          <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-gh-text">Global Variables (`g.*`) at Scrubbed Frame</span>
+          <span class="text-[10.5px] text-gh-muted" x-text="`Showing ${currentFlightGlobalsEntries().length} variables at ${currentFlightFrame().time_str || '--'}`"></span>
+        </div>
+        <div class="max-h-96 overflow-y-auto">
+          <table id="flight-globals-table" class="w-full text-left border-collapse text-xs font-mono">
+            <thead class="bg-[#0d131c] text-gh-muted text-[9.5px] uppercase border-b border-gh-border sticky top-0 z-10">
+              <tr>
+                <th class="py-2 px-3 w-56">Global Tag (g.*)</th>
+                <th class="py-2 px-3 w-56">Value at Scrubbed Frame</th>
+                <th class="py-2 px-3 w-56">Initial Frame #1 Baseline</th>
+                <th class="py-2 px-3">Delta / Transition Status</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gh-border/50">
+              <template x-for="item in currentFlightGlobalsEntries()" :key="'fg_' + item.name">
+                <tr :class="item.changed ? 'bg-amber-500/[0.07]' : 'hover:bg-white/[0.02]'">
+                  <td class="py-1.5 px-3 font-bold text-gh-cyan" x-text="`g.${item.name}`"></td>
+                  <td class="py-1.5 px-3 font-extrabold text-gh-text" x-text="item.value"></td>
+                  <td class="py-1.5 px-3 text-gh-muted" x-text="item.baseValue"></td>
+                  <td class="py-1.5 px-3">
+                    <span x-show="item.changed" class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-gh-amber text-[10px] font-bold">⚡ CHANGED IN WINDOW</span>
+                    <span x-show="!item.changed" class="text-[10px] text-gh-muted">STEADY</span>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. SHARED-MEMORY DATAFRAMES (PIPELINE & TELEMETRY TABLES) -->
+  <div x-show="gvlSubView==='dataframes'" class="flex-1 flex overflow-hidden font-mono text-xs">
+    <!-- LEFT RAIL: DATAFRAMES REGISTRY -->
+    <div class="w-72 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0">
+      <div class="p-3 border-b border-gh-border flex items-center justify-between bg-[#05080d]">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-gh-amber">SHM DataFrames</div>
+          <div class="text-[10px] text-gh-muted">2D Ring &amp; Pipeline Tables (/dev/shm)</div>
+        </div>
+        <button x-show="canEdit()" @click="createNewDataFrameDraft()"
+          class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] transition">
+          + New
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
+        <template x-for="d in (state.dataframes || [])" :key="'df_nav_' + d.name">
+          <div @click="selectDataFrame(d)"
+            :class="selectedDfName === d.name ? 'bg-amber-500/15 border-gh-amber text-white' : 'bg-[#04070b] border-gh-border text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+            class="p-3 rounded-xl border cursor-pointer transition space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-xs text-gh-amber truncate" x-text="`df(&quot;${d.name}&quot;)`"></span>
+              <span class="px-1.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-gh-cyan text-[9.5px] font-extrabold uppercase" x-text="d.family || 'GENERAL'"></span>
+            </div>
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="text-gh-green font-bold" x-text="`${d.row_count || 0} / ${d.max_rows || 256} rows`"></span>
+              <span class="text-gh-muted" x-text="`${(d.columns || d.col_names || []).length} cols`"></span>
+            </div>
+            <div x-show="d.description" class="text-[10px] text-gh-muted truncate" x-text="d.description"></div>
+          </div>
+        </template>
+
+        <div x-show="!(state.dataframes || []).length" class="p-5 rounded-xl border border-dashed border-gh-border text-center text-gh-muted space-y-2">
+          <div class="font-bold text-gh-text">No DataFrames Created Yet</div>
+          <div class="text-[10.5px]">Click <b class="text-gh-amber">+ New</b> or call <code class="text-gh-cyan">df("name").push(...)</code> in any Function Block to create a shared-memory 2D table.</div>
+        </div>
+      </div>
+
+      <div class="p-3 border-t border-gh-border bg-[#05080d] space-y-1.5">
+        <button @click="activeTab='devices'; devicesCategory='DB_CONNECTORS'"
+          class="w-full py-2 px-3 rounded-xl bg-blue-500/15 border border-blue-500/40 hover:bg-blue-500/25 text-gh-cyan font-bold text-[11px] transition flex items-center justify-center space-x-1.5">
+          <span>🗄 Open MariaDB / DB Connectors</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- RIGHT WORKSPACE: SCHEMA CONFIG + LIVE TABLE VIEWER -->
+    <div class="flex-1 overflow-y-auto p-5 space-y-4">
+      <!-- SCHEMA & RING CAPACITY EDITOR CARD -->
+      <div class="bg-gh-panel border border-gh-steel rounded-2xl p-4 space-y-3 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gh-border pb-2.5">
+          <div class="flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-gh-amber shadow-[0_0_8px_#f59e0b]"></span>
+            <span class="font-extrabold text-sm text-gh-text uppercase tracking-wider">DataFrame Schema &amp; Ring Capacity</span>
+            <span class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-gh-amber text-[10px] font-bold" x-text="dfForm.name ? `df(&quot;${dfForm.name}&quot;)` : 'New DataFrame'"></span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button x-show="canEdit() && dfForm.name" @click="deleteCurrentDataFrame()"
+              class="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral font-bold text-xs transition">
+              Delete Table
+            </button>
+            <button x-show="canEdit()" @click="saveCurrentDataFrameSchema()"
+              class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow transition">
+              ✓ Save DataFrame Schema
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-12 gap-3">
+          <div class="col-span-4">
+            <label class="lbl">DataFrame Name (<code class="text-gh-amber">df_name</code>)</label>
+            <input autocomplete="off" spellcheck="false" x-model="dfForm.name" placeholder="e.g. sensor_pipeline" class="inp font-bold text-gh-amber">
+          </div>
+          <div class="col-span-3">
+            <label class="lbl">Subsystem Family</label>
+            <select x-model="dfForm.family" class="inp font-bold text-gh-cyan uppercase">
+              <template x-for="f in availableFamilies()" :key="'df_fam_' + f">
+                <option :value="f" x-text="f"></option>
+              </template>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label class="lbl">Ring Capacity (<code class="text-gh-green">max_rows</code>)</label>
+            <input autocomplete="off" type="number" min="1" max="2048" x-model.number="dfForm.max_rows" class="inp font-bold text-gh-green">
+          </div>
+          <div class="col-span-3">
+            <label class="lbl">Description / Notes</label>
+            <input autocomplete="off" spellcheck="false" x-model="dfForm.description" placeholder="Telemetry staging buffer..." class="inp text-gh-text">
+          </div>
+        </div>
+
+        <!-- Typed Columns Builder -->
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10.5px] font-extrabold uppercase tracking-wider text-gh-muted">Typed Columns (<code class="text-gh-cyan">int, float, bool, string, time</code>)</span>
+            <button x-show="canEdit()" @click="addDfColumnRow()"
+              class="px-2.5 py-1 rounded bg-blue-500/15 border border-blue-500/40 hover:bg-blue-500/25 text-gh-cyan font-bold text-[10.5px] transition">
+              + Add Column
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            <template x-for="(col, cIdx) in (dfForm.columns || [])" :key="'df_col_ed_' + cIdx">
+              <div class="flex items-center space-x-1.5 bg-[#04070b] border border-gh-border rounded-lg p-1.5">
+                <input autocomplete="off" spellcheck="false" x-model="col.name" placeholder="col_name" class="inp py-1 px-2 text-gh-cyan font-bold flex-1 min-w-0">
+                <select x-model="col.type" class="inp py-1 px-1.5 w-20 font-bold text-gh-amber">
+                  <option value="float">float</option>
+                  <option value="int">int</option>
+                  <option value="bool">bool</option>
+                  <option value="string">string</option>
+                  <option value="time">time</option>
+                </select>
+                <button x-show="canEdit()" @click="removeDfColumnRow(cIdx)" class="px-1.5 py-1 rounded text-gh-coral hover:bg-red-500/15 font-bold">✕</button>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE /DEV/SHM TABLE VIEWER CARD -->
+      <div class="bg-gh-panel border border-gh-steel rounded-2xl overflow-hidden shadow-lg">
+        <div class="px-4 py-3 bg-[#080c12] border-b border-gh-border flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center space-x-2.5">
+            <span class="w-2 h-2 rounded-full bg-gh-green shadow-[0_0_6px_#3fb950]"></span>
+            <span class="font-extrabold text-xs uppercase tracking-wider text-gh-text">Live /dev/shm Table Viewer</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-gh-green text-[10.5px] font-extrabold"
+              x-text="`${(currentDataFrameObj().rows || []).length} / ${currentDataFrameObj().max_rows || dfForm.max_rows || 256} rows`"></span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button x-show="canOperate()" @click="pushNewDataFrameRowUI()"
+              class="px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 text-gh-green font-bold text-xs transition">
+              + Add Row
+            </button>
+            <button x-show="canOperate()" @click="popOldestDataFrameRowUI()"
+              class="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-gh-amber font-bold text-xs transition"
+              title="Remove oldest row (FIFO queue pop)">
+              ⏭ Pop Oldest
+            </button>
+            <button x-show="canOperate()" @click="clearDataFrameTableUI()"
+              class="px-3 py-1.5 rounded-lg bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs transition">
+              Clear Table
+            </button>
+            <button @click="exportDataFrameCsvUI()"
+              class="px-3 py-1.5 rounded-lg bg-blue-500/15 border border-blue-500/40 hover:bg-blue-500/25 text-gh-cyan font-bold text-xs transition">
+              ⬇ Export CSV
+            </button>
+          </div>
+        </div>
+
+        <div class="max-h-96 overflow-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-[#0d131c] text-gh-muted text-[10px] uppercase border-b border-gh-border sticky top-0 z-10">
+              <tr>
+                <th class="py-2 px-3 w-20">Row #</th>
+                <template x-for="col in currentDataFrameColumns()" :key="'th_df_' + col.name">
+                  <th class="py-2 px-3">
+                    <div class="flex items-center space-x-1.5">
+                      <span class="text-gh-cyan font-extrabold" x-text="col.name"></span>
+                      <span class="px-1.5 py-0.2 rounded bg-white/5 text-gh-amber text-[9px] lowercase" x-text="col.type || 'float'"></span>
+                    </div>
+                  </th>
+                </template>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gh-border/50">
+              <template x-for="(rowObj, rIdx) in (currentDataFrameObj().rows || [])" :key="'df_r_' + rIdx">
+                <tr class="hover:bg-white/[0.02]">
+                  <td class="py-1.5 px-3 text-gh-muted font-bold" x-text="`#${rowObj._row ?? rIdx}`"></td>
+                  <template x-for="col in currentDataFrameColumns()" :key="'td_df_' + rIdx + '_' + col.name">
+                    <td class="py-1.5 px-3">
+                      <input autocomplete="off" spellcheck="false" :value="rowObj[col.name] ?? ''"
+                        @change="updateDataFrameCellUI(rowObj._row ?? rIdx, col.name, $event.target.value)"
+                        :disabled="!canOperate()"
+                        class="inp py-1 px-2 text-gh-text font-bold bg-[#04070b]">
+                    </td>
+                  </template>
+                </tr>
+              </template>
+              <tr x-show="!(currentDataFrameObj().rows || []).length">
+                <td :colspan="Math.max(2, currentDataFrameColumns().length + 1)" class="py-8 text-center text-gh-muted">
+                  Table is empty. Click <b class="text-gh-green">+ Add Row</b> above or call <code class="text-gh-cyan" x-text="`df(&quot;${dfForm.name || 'sensor_pipeline'}&quot;).push(...)`"></code> from a Function Block.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- DLANG SDK SNIPPETS FOR THIS DATAFRAME -->
+      <div class="bg-[#080c12] border border-gh-border rounded-2xl p-4 space-y-2">
+        <div class="text-[10.5px] font-extrabold uppercase tracking-wider text-gh-amber">Dlang SDK Calls (<code class="text-gh-cyan">mech_sdk.d</code>)</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+          <div class="p-2 rounded-lg bg-[#04070b] border border-gh-border flex items-center justify-between">
+            <code class="text-gh-cyan truncate" x-text="`df(&quot;${dfForm.name || 'sensor_pipeline'}&quot;).push(\`{&quot;temp_f&quot;: 72.5, &quot;status&quot;: &quot;OK&quot;}\`);`"></code>
+            <span class="text-[9.5px] text-gh-muted ml-2 shrink-0">Append Row</span>
+          </div>
+          <div class="p-2 rounded-lg bg-[#04070b] border border-gh-border flex items-center justify-between">
+            <code class="text-gh-cyan truncate" x-text="`double v = df(&quot;${dfForm.name || 'sensor_pipeline'}&quot;).getFloat(-1, &quot;temp_f&quot;);`"></code>
+            <span class="text-[9.5px] text-gh-muted ml-2 shrink-0">Read Cell</span>
+          </div>
+          <div class="p-2 rounded-lg bg-[#04070b] border border-gh-border flex items-center justify-between">
+            <code class="text-gh-cyan truncate" x-text="`df(&quot;${dfForm.name || 'sensor_pipeline'}&quot;).set(0, &quot;status&quot;, &quot;SENT&quot;);`"></code>
+            <span class="text-[9.5px] text-gh-muted ml-2 shrink-0">Update Cell</span>
+          </div>
+          <div class="p-2 rounded-lg bg-[#04070b] border border-gh-border flex items-center justify-between">
+            <code class="text-gh-cyan truncate" x-text="`db.flushDataFrame(&quot;lilac_db&quot;, &quot;telemetry_log&quot;, &quot;${dfForm.name || 'sensor_pipeline'}&quot;);`"></code>
+            <span class="text-[9.5px] text-gh-muted ml-2 shrink-0">Flush to MariaDB</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

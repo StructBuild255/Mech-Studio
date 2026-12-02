@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""
+Idempotent Legacy /opt/Mech-Studio -> /var/lib/mech/mech-studio Cutover Helper.
+Safely checkpoints (PRAGMA wal_checkpoint(TRUNCATE)) and online-backups
+mech_studio.sqlite plus .local_api_token / .initial_admin_credentials without
+ever overwriting a populated or newer target database unless --force is passed.
+"""
+import argparse
+import os
+import shutil
+import sqlite3
+import stat
+import sys
+import tempfile
+
+
+def is_untouched_starter_db(db_path: str) -> bool:
+    if not os.path.exists(db_path):
+        return True
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT val FROM sys_kv WHERE key='cartridge_blueprint';")
+            row = cur.fetchone()
+            if not row or not str(row[0]).startswith("studio-base-"):
+                return False
+            for tbl in ("sys_users", "logic_blocks"):
+                cur.execute(f"SELECT COUNT(*) FROM {tbl};")
+                if int(cur.fetchone()[0]) > 0:
+                    return False
+            return True
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
+def checkpoint_and_backup_sqlite(src_db: str, dst_db: str) -> None:
+    os.makedirs(os.path.dirname(dst_db), exist_ok=True)
+    tmp_dst = dst_db + ".mig_tmp"
+    for p in (tmp_dst, tmp_dst + "-wal", tmp_dst + "-shm"):
+        if os.path.exists(p):
+            os.unlink(p)
+
+    # Attempt non-destructive WAL checkpoint on source if writable; fall back to read-only online backup
+    src_conn = None
+    try:
+        src_conn = sqlite3.connect(src_db, timeout=10.0)
+        try:
+            src_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        except sqlite3.OperationalError:
+            pass
+    except sqlite3.OperationalError:
+        src_conn = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True, timeout=10.0)
+
+    try:
+        fd = os.open(tmp_dst, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+        os.close(fd)
+        dst_conn = sqlite3.connect(tmp_dst, timeout=10.0)
+        try:
+            src_conn.backup(dst_conn)
+            dst_conn.execute("PRAGMA journal_mode=WAL;")
+            dst_conn.commit()
+        finally:
+            dst_conn.close()
+    finally:
+        if src_conn is not None:
+            src_conn.close()
+
+    os.chmod(tmp_dst, 0o600)
+    os.replace(tmp_dst, dst_db)
+    os.chmod(dst_db, 0o600)
+
+
+def copy_secret_0600(src_file: str, dst_file: str, force: bool) -> bool:
+    if not os.path.isfile(src_file):
+        return False
+    if os.path.exists(dst_file) and not force:
+        return False
+    tmp_f = dst_file + ".mig_tmp"
+    with open(src_file, "rb") as fsrc:
+        data = fsrc.read()
+    fd = os.open(tmp_f, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.chmod(tmp_f, 0o600)
+    os.replace(tmp_f, dst_file)
+    return True
+
+
+def migrate_studio(src_dir: str, dst_dir: str, force: bool = False, dry_run: bool = False) -> int:
+    src_db = os.path.join(src_dir, "mech_studio.sqlite")
+    if not os.path.isfile(src_db):
+        alt = os.path.join("/opt/MechStudio", "mech_studio.sqlite")
+        if src_dir == "/opt/Mech-Studio" and os.path.isfile(alt):
+            src_dir = "/opt/MechStudio"
+            src_db = alt
+        else:
+            print(f"[SKIP] Source database not found at {src_db}", file=sys.stderr)
+            return 1
+
+    dst_db = os.path.join(dst_dir, "mech_studio.sqlite")
+    if os.path.exists(dst_db) and not force:
+        src_mtime = os.path.getmtime(src_db)
+        dst_mtime = os.path.getmtime(dst_db)
+        if not is_untouched_starter_db(dst_db):
+            reason = "newer than source" if dst_mtime >= src_mtime else "already populated"
+            print(f"[SAFE-SKIP] Target {dst_db} is {reason}; refusing overwrite without --force.")
+            return 0
+
+    if dry_run:
+        print(f"[DRY-RUN] Would checkpoint & backup {src_db} -> {dst_db} (0600) + migrate .local_api_token")
+        return 0
+
+    os.makedirs(dst_dir, mode=0o750, exist_ok=True)
+    checkpoint_and_backup_sqlite(src_db, dst_db)
+
+    copied_secrets = []
+    for sec_name in (".local_api_token", ".initial_admin_credentials", ".mech_cartridge.json"):
+        if copy_secret_0600(os.path.join(src_dir, sec_name), os.path.join(dst_dir, sec_name), force=True):
+            copied_secrets.append(sec_name)
+
+    print(f"[OK] Migrated {src_db} -> {dst_db} (secrets={','.join(copied_secrets) or 'none'})")
+    return 0
+
+
+def run_selftest() -> int:
+    with tempfile.TemporaryDirectory(prefix="migrate-opt-studio-") as tmp:
+        src_dir = os.path.join(tmp, "opt_studio")
+        dst_dir = os.path.join(tmp, "var_studio")
+        os.makedirs(src_dir)
+        os.makedirs(dst_dir)
+
+        src_db = os.path.join(src_dir, "mech_studio.sqlite")
+        conn = sqlite3.connect(src_db)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("CREATE TABLE sys_kv (key TEXT PRIMARY KEY, val TEXT);")
+        conn.execute("CREATE TABLE sys_users (username TEXT PRIMARY KEY);")
+        conn.execute("CREATE TABLE logic_blocks (name TEXT PRIMARY KEY);")
+        conn.execute("INSERT INTO sys_kv (key, val) VALUES ('site_name', 'edge_cockpit');")
+        conn.execute("INSERT INTO sys_users (username) VALUES ('admin');")
+        conn.commit()
+        conn.close()
+
+        tok_path = os.path.join(src_dir, ".local_api_token")
+        with open(tok_path, "w", encoding="utf-8") as f:
+            f.write("0123456789abcdef0123456789abcdef\n")
+        os.chmod(tok_path, 0o600)
+
+        rc1 = migrate_studio(src_dir, dst_dir, force=False)
+        assert rc1 == 0, "Initial migration failed"
+        dst_db = os.path.join(dst_dir, "mech_studio.sqlite")
+        dst_tok = os.path.join(dst_dir, ".local_api_token")
+        assert os.path.isfile(dst_db) and os.path.isfile(dst_tok), "Migrated artifacts missing"
+        assert stat.S_IMODE(os.stat(dst_db).st_mode) == 0o600, "DB mode != 0600"
+        assert stat.S_IMODE(os.stat(dst_tok).st_mode) == 0o600, "Token mode != 0600"
+
+        # Mutate target DB, then re-run without --force -> must NOT overwrite target!
+        dconn = sqlite3.connect(dst_db)
+        dconn.execute("UPDATE sys_kv SET val='newer_target_edit' WHERE key='site_name';")
+        dconn.commit()
+        dconn.close()
+
+        rc2 = migrate_studio(src_dir, dst_dir, force=False)
+        assert rc2 == 0, "Safe-skip return code failed"
+        dconn = sqlite3.connect(dst_db)
+        val = dconn.execute("SELECT val FROM sys_kv WHERE key='site_name';").fetchone()[0]
+        dconn.close()
+        assert val == "newer_target_edit", "Safe-skip failed: overwrote live target DB!"
+
+        # With --force -> overwrites cleanly
+        rc3 = migrate_studio(src_dir, dst_dir, force=True)
+        assert rc3 == 0
+        dconn = sqlite3.connect(dst_db)
+        val2 = dconn.execute("SELECT val FROM sys_kv WHERE key='site_name';").fetchone()[0]
+        dconn.close()
+        assert val2 == "edge_cockpit", "--force did not refresh target DB"
+
+    print("[PASS] migrate-opt-studio --selftest | WAL checkpoint+backup=OK | 0600 perms=OK | no-clobber guard=OK")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Migrate legacy /opt/Mech-Studio state into /var/lib/mech/mech-studio")
+    ap.add_argument("--source-dir", default="/opt/Mech-Studio", help="Legacy source directory (default: /opt/Mech-Studio)")
+    ap.add_argument("--target-dir", default="/var/lib/mech/mech-studio", help="Target FHS state directory")
+    ap.add_argument("--force", action="store_true", help="Overwrite an existing populated target DB")
+    ap.add_argument("--dry-run", action="store_true", help="Report planned actions without writing")
+    ap.add_argument("--selftest", action="store_true", help="Run isolated self-test in /tmp")
+    args = ap.parse_args()
+    if args.selftest:
+        return run_selftest()
+    return migrate_studio(args.source_dir, args.target_dir, force=args.force, dry_run=args.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

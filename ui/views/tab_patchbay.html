@@ -1,0 +1,2542 @@
+<!-- =========================================================================
+     TAB: HARDWARE PATCHBAY (MULTI-SHEET VISUAL HARDWARE COMPILER & LIVE I/O)
+     100% Offline HTML5/SVG + Vanilla JS — Zero Cyclic Scan Overhead (v1.5.0)
+     ========================================================================= -->
+<div id="view-hardware-patchbay" x-show="activeTab==='patchbay'" x-cloak
+  @pointermove.window="pbOnWindowPointerMove($event)"
+  @pointerup.window="pbOnWindowPointerUp($event)"
+  @keydown.window="pbOnWindowKeydown($event)"
+  class="flex-1 flex flex-col overflow-hidden bg-[#06090e] font-mono text-xs select-none">
+
+  <!-- TOP PATCHBAY TOOLBAR -->
+  <div class="h-11 px-3.5 bg-[#080c12] border-b border-gh-border flex items-center justify-between gap-3 shrink-0">
+    <div class="flex items-center space-x-2 min-w-0">
+      <span class="w-2.5 h-2.5 rounded-full shrink-0"
+        :class="pbEthDraft.bus_up ? 'bg-gh-green shadow-[0_0_8px_#3fb950]' : 'bg-gh-amber'"></span>
+      <span class="font-extrabold text-white uppercase tracking-wider truncate">Hardware Patchbay</span>
+      <span class="text-[10px] px-2 py-0.5 rounded border font-bold shrink-0"
+        :class="pbEthDraft.bus_up ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-amber-500/10 border-amber-500/35 text-gh-amber'"
+        x-text="pbEthDraft.bus_up
+          ? `ECAT OP · ${pbEthDraft.active_iface || pbEthDraft.configured_iface} · WKC ${pbEthDraft.wkc_actual}/${pbEthDraft.wkc_expected}`
+          : `ECAT STANDBY · NIC=${pbEthDraft.configured_iface || 'auto'}`"></span>
+      <button id="btn-patchbay-scan-ports" type="button" @click="scanPatchbayPorts()" :disabled="pbScanning"
+        class="h-7 px-2.5 rounded-lg bg-[#0d1420] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px] flex items-center space-x-1.5 transition shrink-0">
+        <span :class="pbScanning ? 'animate-spin inline-block' : ''">⟳</span>
+        <span x-text="pbScanning ? 'Scanning...' : 'Scan'"></span>
+      </button>
+
+      <!-- Quick-Add Logical Equipment Bundles -->
+      <div x-show="canEdit()" class="hidden lg:flex items-center space-x-1 pl-1.5 border-l border-gh-border shrink-0">
+        <button id="btn-pb-add-axis" type="button" @click="pbAddAxisSupervisorNode()"
+          class="h-7 px-2 rounded-lg bg-emerald-500/10 border border-emerald-500/40 hover:border-gh-green text-gh-green font-extrabold text-[10px] transition">+ Axis</button>
+        <button id="btn-pb-add-cylinder" type="button" @click="pbAddEquipmentBundleNode('CYLINDER')"
+          class="h-7 px-2 rounded-lg bg-teal-500/10 border border-teal-500/40 hover:border-teal-300 text-teal-300 font-extrabold text-[10px] transition">+ Cylinder</button>
+        <button id="btn-pb-add-primemover" type="button" @click="pbAddEquipmentBundleNode('PRIMEMOVER')"
+          class="h-7 px-2 rounded-lg bg-amber-500/10 border border-amber-500/40 hover:border-gh-amber text-gh-amber font-extrabold text-[10px] transition">+ PrimeMover</button>
+        <button id="btn-pb-add-loop" type="button" @click="pbAddEquipmentBundleNode('LOOP')"
+          class="h-7 px-2 rounded-lg bg-purple-500/10 border border-purple-500/40 hover:border-gh-purple text-gh-purple font-extrabold text-[10px] transition">+ Process Loop</button>
+      </div>
+
+      <!-- Active Wire-Drawing Hint Pill -->
+      <div x-show="pbWireSession" x-cloak
+        class="h-7 px-2.5 rounded-lg bg-cyan-500/15 border border-cyan-400/50 text-gh-cyan font-bold text-[10px] flex items-center space-x-2">
+        <span class="animate-pulse">●</span>
+        <span x-text="pbWireSession && pbWireSession.wireType === 'drive_channel' ? 'Drop on glowing Amber [AXIS] port (ESC to cancel)' : 'Drop on glowing compatible Bundle / I/O port (ESC to cancel)'"></span>
+        <button type="button" @click.stop="pbCancelWireSession()" class="text-white hover:text-gh-coral font-extrabold">✕</button>
+      </div>
+
+      <!-- Explicit Disconnect Selected Wire Button -->
+      <button id="btn-patchbay-disconnect-wire"
+        x-show="pbSelectedWireId" x-cloak
+        type="button"
+        @click.stop="pbDisconnectSelectedWire()"
+        :disabled="!canEdit()"
+        class="h-7 px-2.5 rounded-lg bg-red-500/15 border border-red-500/50 hover:bg-red-500/25 text-gh-coral font-extrabold text-[10.5px] flex items-center space-x-1.5 transition shrink-0">
+        <span>×</span>
+        <span x-text="pbSelectedWire() ? `Delete Wire (${pbSelectedWire().label})` : 'Delete Wire'"></span>
+      </button>
+
+      <!-- Explicit Delete Selected Node Button -->
+      <button id="btn-patchbay-delete-node"
+        x-show="pbSelectedNodeId && !pbSelectedWireId" x-cloak
+        type="button"
+        @click.stop="pbDeleteNodeById(pbSelectedNodeId)"
+        :disabled="!canEdit()"
+        class="h-7 px-2.5 rounded-lg bg-red-500/15 border border-red-500/45 hover:bg-red-500/25 text-gh-coral font-bold text-[10.5px] flex items-center space-x-1 transition shrink-0"
+        title="Delete selected node &amp; attached wires (Del / Backspace)">
+        <span>×</span>
+        <span>Delete Node [Del]</span>
+      </button>
+    </div>
+
+    <div class="flex items-center space-x-2 shrink-0">
+      <button x-show="pbUndoStack && pbUndoStack.length > 0" x-cloak type="button" @click="pbUndoLastAction()"
+        class="h-7 px-2.5 rounded-lg bg-[#0b1017] border border-gh-steel hover:border-gh-cyan text-gh-cyan font-bold text-[10.5px] transition"
+        title="Undo last Patchbay edit (Ctrl+Z)">
+        ↶ Undo
+      </button>
+
+      <!-- Canvas Zoom Controls -->
+      <div class="inline-flex items-center rounded-lg bg-[#0b1017] border border-gh-border overflow-hidden h-7 text-[10.5px]">
+        <button type="button" @click="pbZoomStep(-0.1)" class="px-2 h-full hover:bg-white/[0.06] text-gh-muted hover:text-white font-bold">−</button>
+        <button type="button" @click="pbResetView()" class="px-2 h-full border-x border-gh-border text-gh-cyan font-bold" x-text="`${Math.round(pbZoom * 100)}%`"></button>
+        <button type="button" @click="pbZoomStep(0.1)" class="px-2 h-full hover:bg-white/[0.06] text-gh-muted hover:text-white font-bold">+</button>
+      </div>
+
+      <button x-show="pbChangeCount() > 0" type="button" @click="discardPatchbayDraft()"
+        class="h-7 px-2.5 rounded-lg bg-gh-inset border border-gh-border hover:border-gh-coral text-gh-muted hover:text-gh-coral font-bold text-[10.5px] transition">
+        Discard
+      </button>
+
+      <!-- Stage & Deploy Button -->
+      <button id="btn-patchbay-stage-deploy" type="button" @click="openPatchbayStageModal()" :disabled="!canEdit()"
+        :class="pbChangeCount() > 0
+          ? 'bg-amber-500 hover:bg-amber-400 text-black border-amber-300 shadow-[0_0_14px_rgba(210,153,34,0.35)]'
+          : 'bg-blue-600/90 hover:bg-blue-500 text-white border-blue-400/50'"
+        class="h-7 px-3.5 rounded-lg border font-extrabold text-[11px] flex items-center space-x-1.5 transition">
+        <span>⚡</span>
+        <span x-text="pbChangeCount() > 0 ? `Stage & Deploy (${pbChangeCount()} change${pbChangeCount()===1?'':'s'})` : 'Stage & Deploy'"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- THREE-PANE PATCHBAY WORKBENCH -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- 1. LEFT HARDWARE PALETTE -->
+    <aside class="w-[282px] bg-[#090d14] border-r border-gh-border flex flex-col overflow-hidden shrink-0">
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-3.5">
+
+        <!-- Auto-Discovered Hardware -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-gh-amber">Auto-Discovered Hardware</span>
+            <button type="button" @click="scanPatchbayPorts()" class="text-[9.5px] text-gh-cyan hover:underline font-bold">Scan</button>
+          </div>
+
+          <template x-for="drv in pbDrives" :key="'pal_drv_' + drv.node_id">
+            <div @click="pbSelectPaletteCard(drv.node_id, 'ecat_drive')" @dblclick="pbOpenInspector(drv.node_id, 'ecat_drive')"
+              :class="pbSelectedNodeId === drv.node_id ? 'border-gh-amber bg-amber-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-gh-amber text-[10.5px] truncate" x-text="`Slave #${drv.slot || (drv.motion_axis_idx + 1)} · ${drv.model || drv.name || 'CiA 402'}`"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded border font-bold shrink-0"
+                  :class="(drv.bus_up || pbEthDraft.bus_up) ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                  x-text="(drv.bus_up || pbEthDraft.bus_up) ? 'OP' : (drv.al_state || 'IDLE')"></span>
+              </div>
+              <div class="text-[9.5px] text-gh-muted flex items-center justify-between">
+                <span x-text="pbNodeSheet(drv.node_id)"></span>
+                <span class="text-gh-cyan" x-text="`${drv.steps_per_rev || 10000} p/rev`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="rk in pbMechLinkRacks" :key="'pal_ml_' + rk.node_id">
+            <div @click="pbSelectPaletteCard(rk.node_id, 'mechlink_rack')" @dblclick="pbOpenInspector(rk.node_id, 'mechlink_rack')"
+              :class="pbSelectedNodeId === rk.node_id ? 'border-teal-400 bg-teal-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-teal-300 text-[10.5px] truncate" x-text="rk.title || rk.alias_name || 'MechLink Rack'"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded border font-bold shrink-0"
+                  :class="rk.online ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                  x-text="rk.adopted ? (rk.online ? 'ONLINE' : 'ADOPTED') : 'STAGED'"></span>
+              </div>
+              <div class="text-[9.5px] text-gh-muted flex items-center justify-between">
+                <span x-text="rk.endpoint || 'P1AM-100/200'"></span>
+                <span class="text-teal-300" x-text="`${(rk.pins || []).length} I/O`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="mm in pbMechMiniNodes" :key="'pal_mm_' + mm.node_id">
+            <div @click="pbSelectPaletteCard(mm.node_id, 'mech_mini')" @dblclick="pbOpenInspector(mm.node_id, 'mech_mini')"
+              :class="pbSelectedNodeId === mm.node_id ? 'border-sky-400 bg-sky-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-sky-300 text-[10.5px] truncate" x-text="mm.title || mm.alias_name || 'Mech-Mini'"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded border font-bold shrink-0"
+                  :class="mm.online ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+                  x-text="mm.adopted ? (mm.online ? 'ONLINE' : 'ADOPTED') : 'STAGED'"></span>
+              </div>
+              <div class="text-[9.5px] text-gh-muted flex items-center justify-between">
+                <span x-text="mm.endpoint || 'UDP/USB'"></span>
+                <span class="text-sky-300" x-text="`${(mm.pins || []).length} Pins`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="loc in pbLocalIoNodes" :key="'pal_loc_' + loc.node_id">
+            <div @click="pbSelectPaletteCard(loc.node_id, 'local_io')" @dblclick="pbOpenInspector(loc.node_id, 'local_io')"
+              :class="pbSelectedNodeId === loc.node_id ? 'border-gh-cyan bg-cyan-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-gh-cyan text-[10.5px] truncate" x-text="loc.title"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/10 border border-cyan-500/30 text-gh-cyan font-bold shrink-0"
+                  x-text="`${(loc.pins || []).length} I/O`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="pp in pbParportNodes" :key="'pal_pp_' + pp.node_id">
+            <div @click="pbSelectPaletteCard(pp.node_id, 'parport_card')" @dblclick="pbOpenInspector(pp.node_id, 'parport_card')"
+              :class="pbSelectedNodeId === pp.node_id ? 'border-indigo-400 bg-indigo-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-indigo-300 text-[10.5px] truncate" x-text="pp.title"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-bold shrink-0"
+                  x-text="`${(pp.pins || []).length} Pins`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="cm in pbComediNodes" :key="'pal_cm_' + cm.node_id">
+            <div @click="pbSelectPaletteCard(cm.node_id, 'comedi_card')" @dblclick="pbOpenInspector(cm.node_id, 'comedi_card')"
+              :class="pbSelectedNodeId === cm.node_id ? 'border-orange-400 bg-orange-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-orange-300 text-[10.5px] truncate" x-text="cm.title"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded bg-orange-500/10 border border-orange-500/30 text-orange-300 font-bold shrink-0"
+                  x-text="`${(cm.pins || []).length} Ch`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="egw in pbMechDriverEdgeNodes" :key="'pal_egw_' + egw.node_id">
+            <div @click="pbSelectPaletteCard(egw.node_id, 'mech_driver_edge')" @dblclick="pbOpenInspector(egw.node_id, 'mech_driver_edge')"
+              :class="pbSelectedNodeId === egw.node_id ? 'border-emerald-400 bg-emerald-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-emerald-300 text-[10.5px] truncate" x-text="egw.title"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded border font-bold shrink-0"
+                  :class="egw.online ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-red-500/15 border-red-500/40 text-gh-coral'"
+                  x-text="egw.online ? 'ONLINE' : 'STALE'"></span>
+              </div>
+              <div class="text-[9.5px] text-gh-muted flex items-center justify-between">
+                <span x-text="`${egw.host_ip}:${egw.port}`"></span>
+                <span class="text-emerald-300" x-text="`${(egw.meta && egw.meta.reflexes ? egw.meta.reflexes.length : 0)} Reflexes`"></span>
+              </div>
+            </div>
+          </template>
+
+          <template x-for="blk in pbDioBlocks" :key="'pal_dio_' + blk.node_id">
+            <div @click="pbSelectPaletteCard(blk.node_id, 'dio_block')"
+              :class="pbSelectedNodeId === blk.node_id ? 'border-gh-cyan bg-cyan-500/10' : 'border-gh-border bg-[#0d131d] hover:border-gh-steel'"
+              class="p-2 rounded-xl border cursor-pointer transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-gh-cyan text-[10.5px] truncate" x-text="blk.title"></span>
+                <span class="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/10 border border-cyan-500/30 text-gh-cyan font-bold shrink-0"
+                  x-text="`${(blk.pins || []).length} DI`"></span>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Logical Equipment Bundles (Right-Hand Machine Intent) -->
+        <div class="space-y-1.5 pt-2 border-t border-gh-border">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-gh-green">Equipment Bundles (<code class="text-gh-cyan">g.bundles.*</code>)</div>
+          <div class="text-[9.5px] text-gh-muted leading-snug">Drag onto active sheet or click to add. Supervised at 1 kHz <code class="text-gh-green">@nogc</code> across any bus.</div>
+
+          <div id="palette-add-axis-supervisor" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'axis_supervisor')"
+            @click="pbAddAxisSupervisorNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-emerald-500/40 hover:border-gh-green cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-gh-green text-[11px]">+ Axis</div>
+              <div class="text-[9.5px] text-gh-muted">CiA 402 / PWM+Dir / 2-Coil / Prop AO</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-gh-green font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-bundle-cylinder" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'bundle_cylinder')"
+            @click="pbAddEquipmentBundleNode('CYLINDER')"
+            class="p-2 rounded-xl bg-[#0d1420] border border-teal-500/40 hover:border-teal-300 cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-teal-300 text-[11px]">+ Cylinder</div>
+              <div class="text-[9.5px] text-gh-muted">1/2-Solenoid + Reed Stroke Guard</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-bundle-primemover" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'bundle_primemover')"
+            @click="pbAddEquipmentBundleNode('PRIMEMOVER')"
+            class="p-2 rounded-xl bg-[#0d1420] border border-amber-500/40 hover:border-gh-amber cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-gh-amber text-[11px]">+ PrimeMover</div>
+              <div class="text-[9.5px] text-gh-muted">IC Engine (<code class="text-gh-cyan">iGX800</code>) / VFD Motor</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 text-gh-amber font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-bundle-loop" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'bundle_loop')"
+            @click="pbAddEquipmentBundleNode('LOOP')"
+            class="p-2 rounded-xl bg-[#0d1420] border border-purple-500/40 hover:border-gh-purple cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-gh-purple text-[11px]">+ Process Loop</div>
+              <div class="text-[9.5px] text-gh-muted">Anti-Windup PID + SSR / Analog AO</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/15 text-gh-purple font-bold">ADD</span>
+          </div>
+        </div>
+
+        <!-- Physical Ports & Expansion (Left-Hand Bus Cards) -->
+        <div class="space-y-1.5 pt-2 border-t border-gh-border">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-gh-cyan">Physical Buses &amp; Racks</div>
+
+          <div id="palette-add-mechlink-rack" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'mechlink_rack')"
+            @click="pbAddMechLinkRackNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-teal-500/40 hover:border-teal-400 cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-teal-300 text-[11px]">+ MechLink Rack (P1AM)</div>
+              <div class="text-[9.5px] text-gh-muted">P1AM-100/200 DI/DO/AI/AO + [AXIS]</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-mech-mini" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'mech_mini')"
+            @click="pbAddMechMiniNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-sky-500/40 hover:border-sky-400 cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-sky-300 text-[11px]">+ Mech-Mini Node</div>
+              <div class="text-[9.5px] text-gh-muted">UDP/USB DI / DO / PWM / AI</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-local-io" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'local_io')"
+            @click="pbAddLocalIoNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-cyan-500/40 hover:border-gh-cyan cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-gh-cyan text-[11px]">+ Onboard Digital I/O</div>
+              <div class="text-[9.5px] text-gh-muted">Local board <code class="text-gh-cyan">DI_0..N</code> / <code class="text-gh-green">DO_0..N</code></div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-gh-cyan font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-parport" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'parport_card')"
+            @click="pbAddParportCardNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-indigo-500/40 hover:border-indigo-400 cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-indigo-300 text-[11px]">+ Parallel Port (IEEE 1284)</div>
+              <div class="text-[9.5px] text-gh-muted"><code class="text-gh-cyan">ppdev</code> 13-DI / 12-DO + 1 kHz MPG</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-comedi" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'comedi_card')"
+            @click="pbAddComediCardNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-orange-500/40 hover:border-orange-400 cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-orange-300 text-[11px]">+ Comedi PCI/PCIe DAQ</div>
+              <div class="text-[9.5px] text-gh-muted">Advantech <code class="text-gh-amber">PCI-1752</code> / NI 64-Ch I/O</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/15 text-orange-300 font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-egw-edge" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'mech_driver_edge')"
+            @click="pbAddMechDriverEdgeNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-emerald-500/40 hover:border-emerald-400 cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-emerald-300 text-[11px]">+ Mech-Driver EGW-3001</div>
+              <div class="text-[9.5px] text-gh-muted">UDP <code class="text-gh-cyan">:12110</code> + &lt;1 ms Autonomous Reflexes</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold">ADD</span>
+          </div>
+
+          <div id="palette-add-remote-ip" draggable="true"
+            @dragstart="pbOnPaletteDragStart($event, 'remote_ip')"
+            @click="pbAddRemoteIpNode()"
+            class="p-2 rounded-xl bg-[#0d1420] border border-purple-500/40 hover:border-gh-purple cursor-grab active:cursor-grabbing transition flex items-center justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-gh-purple text-[11px]">+ Modbus / Port Device</div>
+              <div class="text-[9.5px] text-gh-muted">Host NIC / Serial / CAN + Named Pins</div>
+            </div>
+            <span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/15 text-gh-purple font-bold">ADD</span>
+          </div>
+        </div>
+
+        <!-- Wiring Legend -->
+        <div class="p-2.5 rounded-xl bg-[#06090e] border border-gh-border space-y-1.5 text-[9.5px] text-gh-muted">
+          <div class="font-extrabold text-gh-text uppercase tracking-wider text-[9.5px]">Patchbay Legend</div>
+          <div class="flex items-center space-x-2">
+            <span class="w-4 h-0.5 bg-[#f59e0b] inline-block"></span>
+            <span>CiA 402 / MechLink [AXIS] Channel</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="w-4 h-0.5 bg-[#06b6d4] inline-block"></span>
+            <span>I/O Pin Wire (<span class="text-[#22c55e] font-bold">Green</span> = Live HIGH)</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <span class="w-2.5 h-2.5 rounded-full border-2 border-[#f59e0b] bg-[#06090e] inline-block"></span>
+            <span><strong class="text-gh-amber">○ NC</strong> = Active-Low · <strong class="text-gh-cyan">● NO</strong> = Active-High</span>
+          </div>
+          <div class="text-[9px] text-gh-muted pt-0.5 border-t border-gh-border/60">
+            Select wire or node + <code class="text-gh-coral">Delete</code> / <code class="text-gh-coral">Backspace</code> to remove • <code class="text-gh-cyan">Esc</code> clears selection.
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- 2. CENTER COLUMN: MULTI-SHEET TAB BAR + HTML5/SVG PATCHBAY CANVAS -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+
+      <!-- NAMED MULTI-SHEET TAB BAR -->
+      <div id="patchbay-sheet-tabbar" class="h-9 px-3 bg-[#070b11] border-b border-gh-border flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+        <div class="flex items-center space-x-1.5 min-w-0">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-gh-muted mr-1 shrink-0">Sheets:</span>
+          <template x-for="(sh, sIdx) in pbSheets" :key="'pb_sheet_' + sIdx + '_' + sh">
+            <div @click="pbSelectSheet(sh)" @dblclick.stop="pbStartRenameSheet(sIdx)"
+              :class="pbActiveSheet === sh ? 'bg-amber-500/20 border-gh-amber text-white font-extrabold shadow-[inset_0_-2px_0_#d29922]' : 'bg-[#0b1017] border-gh-border text-gh-muted hover:text-gh-text hover:border-gh-steel font-semibold'"
+              class="h-7 px-2.5 rounded-md border flex items-center space-x-1.5 cursor-pointer transition shrink-0">
+              <template x-if="pbRenamingSheetIdx === sIdx">
+                <input id="pb-sheet-rename-input" type="text" x-model="pbRenamingSheetDraft"
+                  autocomplete="off" spellcheck="false"
+                  @click.stop
+                  @keydown.enter.prevent="pbCommitRenameSheet()"
+                  @keydown.escape.prevent="pbRenamingSheetIdx = -1"
+                  @blur="pbCommitRenameSheet()"
+                  class="w-28 bg-[#04070b] border border-gh-cyan rounded px-1.5 py-0.2 text-[10.5px] font-bold text-white focus:outline-none">
+              </template>
+              <template x-if="pbRenamingSheetIdx !== sIdx">
+                <span class="text-[10.5px] whitespace-nowrap" x-text="sh"></span>
+              </template>
+              <span class="text-[9px] px-1.5 py-0.2 rounded bg-black/40 border border-gh-border/70 text-gh-cyan font-bold"
+                x-text="pbCountNodesOnSheet(sh)"></span>
+              <button x-show="canEdit() && pbRenamingSheetIdx !== sIdx" type="button"
+                @click.stop="pbStartRenameSheet(sIdx)"
+                title="Rename sheet"
+                class="text-[9.5px] text-gh-muted hover:text-gh-cyan font-bold">✎</button>
+              <button x-show="canEdit() && pbSheets.length > 1 && pbCountNodesOnSheet(sh) === 0" type="button"
+                @click.stop="pbDeleteSheet(sh)"
+                title="Delete empty sheet"
+                class="text-[10.5px] text-gh-muted hover:text-gh-coral font-extrabold leading-none">×</button>
+            </div>
+          </template>
+
+          <button id="btn-patchbay-add-sheet" x-show="canEdit()" type="button" @click="pbAddSheet()"
+            class="h-7 px-2.5 rounded-md bg-[#0b1017] border border-dashed border-gh-steel hover:border-gh-amber text-gh-amber font-bold text-[10.5px] whitespace-nowrap transition shrink-0">
+            + Add Sheet
+          </button>
+        </div>
+
+        <div class="text-[10px] text-gh-muted hidden xl:block shrink-0">
+          All sheets compile into one unified <code class="text-gh-cyan">/dev/shm/mech_gvl</code> hardware backplane
+        </div>
+      </div>
+
+      <!-- CANVAS VIEWPORT -->
+      <div id="patchbay-canvas-viewport"
+        @pointerdown="pbStartPan($event)"
+        @contextmenu="pbOnCanvasContextMenu($event)"
+        @wheel="pbOnWheel($event)"
+        @dragover.prevent
+        @drop="pbOnCanvasDrop($event)"
+        style="background-image: radial-gradient(#1f2a3a 1px, transparent 1px); background-size: 16px 16px;"
+        class="flex-1 relative overflow-hidden bg-[#06090e] cursor-grab active:cursor-grabbing">
+
+        <!-- Transformed World Layer -->
+        <div id="patchbay-world-layer" class="absolute top-0 left-0 origin-top-left"
+          style="overflow: visible; width: 1px; height: 1px;"
+          :style="`transform: translate(${pbPanX}px, ${pbPanY}px) scale(${pbZoom});`">
+
+          <!-- LAYER 1 (z-index: 6): COMMITTED CABLES SVG (Populated strictly via createElementNS) -->
+          <svg id="patchbay-wires-svg" class="patchbay-wires-layer" xmlns="http://www.w3.org/2000/svg"></svg>
+
+          <!-- (A) ETHERCAT DRIVE NODES -->
+          <template x-for="drv in pbDrives.filter(d => pbIsNodeOnActiveSheet(d.node_id))" :key="drv.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, drv.node_id, 'ecat_drive')"
+              @dblclick.stop="pbOpenInspector(drv.node_id, 'ecat_drive')"
+              :style="`left: ${pbNodePos(drv.node_id, 64, 64).x}px; top: ${pbNodePos(drv.node_id, 64, 64).y}px; width: 256px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === drv.node_id ? 'border-gh-amber shadow-[0_0_18px_rgba(210,153,34,0.22)]' : 'border-gh-steel hover:border-gh-amber/70'"
+                class="rounded-xl bg-[#0c121b] border-2 shadow-xl overflow-visible">
+                <div class="px-3 py-2 bg-[#141109] border-b border-amber-500/30 rounded-t-[6px] flex items-center justify-between">
+                  <div class="flex items-center space-x-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full bg-gh-amber shrink-0"></span>
+                    <span class="font-extrabold text-gh-amber text-[11px] truncate" x-text="`${drv.vendor || 'EtherCAT'} ${drv.model || drv.name || 'Drive'}`"></span>
+                  </div>
+                  <button type="button" @click.stop="pbOpenInspector(drv.node_id, 'ecat_drive')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-amber-500/30 text-[9.5px] text-gh-amber hover:bg-amber-500/20 font-bold">⚙</button>
+                </div>
+
+                <div class="p-3 space-y-1.5 relative overflow-visible">
+                  <div class="flex items-center justify-between text-[10.5px] pr-2 relative overflow-visible">
+                    <span class="text-gh-muted">CiA 402 Pulse Out</span>
+                    <span class="font-extrabold text-gh-amber" x-text="`MOTION.AXIS${drv.motion_axis_idx}`"></span>
+                  </div>
+                  <div class="text-[9.5px] text-gh-muted flex items-center justify-between pr-2">
+                    <span x-text="`0x2001: ${drv.steps_per_rev || pbEthDraft.steps_per_rev || 10000} p/rev`"></span>
+                    <span x-text="`${(drv.motor_current_ma || pbEthDraft.motor_current_ma) ? ((drv.motor_current_ma || pbEthDraft.motor_current_ma) + ' mA') : 'EEPROM mA'}`"></span>
+                  </div>
+
+                  <div data-pb-port="1"
+                    data-port-dir="out"
+                    data-port-kind="drive_channel"
+                    :data-node-id="drv.node_id"
+                    :data-port-key="'axis_ch_' + drv.motion_axis_idx"
+                    data-bus-id="ECAT"
+                    :data-payload="String(drv.motion_axis_idx)"
+                    @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'drive_channel', nodeId: drv.node_id, portKey: 'axis_ch_' + drv.motion_axis_idx, busId: 'ECAT', payload: drv.motion_axis_idx })"
+                    title="Drag or click to wire Drive Channel OUT -> Axis Supervisor Drive IN"
+                    style="right: -9px; top: 18px; width: 16px; height: 16px;"
+                    :class="pbPortVisualClass('out', 'drive_channel', drv.node_id, 'axis_ch_' + drv.motion_axis_idx, false, pbEthDraft.bus_up)"
+                    class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                </div>
+              </div>
+
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full" :class="pbDriveStatusPill(drv).dot"></span>
+                <span :class="pbDriveStatusPill(drv).tone" x-text="pbDriveStatusPill(drv).text"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (A2) MECHLINK RACK (P1AM-100/200) NODES -->
+          <template x-for="rk in pbMechLinkRacks.filter(r => pbIsNodeOnActiveSheet(r.node_id))" :key="rk.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, rk.node_id, 'mechlink_rack')"
+              @dblclick.stop="pbOpenInspector(rk.node_id, 'mechlink_rack')"
+              :style="`left: ${pbNodePos(rk.node_id, 64, 96).x}px; top: ${pbNodePos(rk.node_id, 64, 96).y}px; width: 272px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === rk.node_id ? 'border-teal-400 shadow-[0_0_18px_rgba(45,212,191,0.22)]' : 'border-gh-steel hover:border-teal-400/70'"
+                class="rounded-xl bg-[#0a1318] border-2 shadow-xl overflow-visible">
+                <div class="h-[38px] px-3 bg-[#081c1e] border-b border-teal-500/35 rounded-t-[6px] flex items-center justify-between">
+                  <div class="flex items-center space-x-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full shrink-0" :class="rk.online ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-teal-400'"></span>
+                    <span class="font-extrabold text-teal-300 text-[10.5px] truncate" x-text="rk.title || (`MechLink · ${rk.alias_name || 'P1AM'}`)"></span>
+                  </div>
+                  <button type="button" @click.stop="pbOpenInspector(rk.node_id, 'mechlink_rack')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-teal-500/35 text-[9.5px] text-teal-300 hover:bg-teal-500/20 font-bold">⚙</button>
+                </div>
+
+                <!-- On-Rack Motion [AXIS] Ports -->
+                <template x-for="ap in (rk.axis_ports || [])" :key="rk.node_id + '_' + ap.port_key">
+                  <div class="h-[30px] px-3 bg-[#141109]/70 border-b border-amber-500/25 flex items-center justify-between relative overflow-visible">
+                    <span class="text-[10px] font-extrabold text-gh-amber truncate" x-text="ap.label || 'P1AM [AXIS]'"></span>
+                    <span class="text-[9px] text-gh-muted mr-2" x-text="`${ap.bus_id}.AXIS${ap.motion_axis_idx}`"></span>
+                    <div data-pb-port="1"
+                      data-port-dir="out"
+                      data-port-kind="drive_channel"
+                      :data-node-id="rk.node_id"
+                      :data-port-key="ap.port_key"
+                      :data-bus-id="ap.bus_id"
+                      :data-payload="String(ap.motion_axis_idx)"
+                      @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'drive_channel', nodeId: rk.node_id, portKey: ap.port_key, busId: ap.bus_id, payload: ap.motion_axis_idx })"
+                      title="Wire P1AM Positioner [AXIS] -> Axis Supervisor Drive IN"
+                      style="right: -9px; top: 7px; width: 16px; height: 16px;"
+                      :class="pbPortVisualClass('out', 'drive_channel', rk.node_id, ap.port_key, false, rk.online)"
+                      class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                  </div>
+                </template>
+
+                <!-- Module DI / DO / AI / AO Pins -->
+                <div class="divide-y divide-gh-border/50 overflow-visible">
+                  <template x-for="pin in (rk.pins || [])" :key="rk.node_id + '_' + pin.tag">
+                    <div class="h-[28px] px-3 flex items-center justify-between relative overflow-visible"
+                      :class="(pbRecentBlipTag === pin.tag && Date.now() < pbRecentBlipUntil) ? 'bg-emerald-500/20' : ''">
+                      <template x-if="!pin.is_input">
+                        <div data-pb-port="1"
+                          data-port-dir="in"
+                          data-port-kind="dio_pin"
+                          data-io-role="hw_out_sink"
+                          :data-node-id="rk.node_id"
+                          :data-port-key="pin.tag"
+                          :data-payload="pin.tag"
+                          @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'hw_out_sink', nodeId: rk.node_id, portKey: pin.tag, payload: pin.tag })"
+                          :title="`Direct Output Sink: ${pin.tag}`"
+                          style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                          :class="pbPortVisualClass('in', 'dio_pin', rk.node_id, pin.tag, false, pin.value, 'hw_out_sink')"
+                          class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                      </template>
+
+                      <div class="flex items-center space-x-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0" :class="pin.value ? 'bg-[#22c55e] shadow-[0_0_8px_#22c55e]' : 'bg-[#222d3d]'"></span>
+                        <span class="text-[9px] px-1 rounded border font-extrabold shrink-0"
+                          :class="pin.is_input ? 'border-cyan-500/35 text-gh-cyan' : 'border-emerald-500/35 text-gh-green'"
+                          x-text="pin.io_type || 'DI'"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pin.label || pin.short_name"></span>
+                      </div>
+                      <span class="text-[9px] font-bold text-gh-muted truncate ml-1 mr-1.5"
+                        x-text="(pin.io_type === 'AI' || pin.io_type === 'AO') ? `${pin.tag} (${Number(pin.num_val || 0).toFixed(2)})` : pin.tag"></span>
+
+                      <div data-pb-port="1"
+                        data-port-dir="out"
+                        data-port-kind="dio_pin"
+                        :data-io-role="pin.is_input ? 'hw_in' : 'hw_out'"
+                        :data-node-id="rk.node_id"
+                        :data-port-key="pin.tag"
+                        :data-payload="pin.tag"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'dio_pin', ioRole: pin.is_input ? 'hw_in' : 'hw_out', nodeId: rk.node_id, portKey: pin.tag, payload: pin.tag })"
+                        :title="`Wire ${pin.tag} (${pin.io_type || 'DI'}) -> Equipment Bundle / Axis Pin`"
+                        style="right: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('out', 'dio_pin', rk.node_id, pin.tag, false, pin.value, pin.is_input ? 'hw_in' : 'hw_out')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold text-teal-300 shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full" :class="rk.online ? 'bg-gh-green' : 'bg-gh-amber'"></span>
+                <span x-text="`${rk.node_model || 'P1AM'} · ${rk.endpoint || 'UDP :12077'}`"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (A3) MECH-MINI NODES -->
+          <template x-for="mm in pbMechMiniNodes.filter(m => pbIsNodeOnActiveSheet(m.node_id))" :key="mm.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, mm.node_id, 'mech_mini')"
+              @dblclick.stop="pbOpenInspector(mm.node_id, 'mech_mini')"
+              :style="`left: ${pbNodePos(mm.node_id, 64, 320).x}px; top: ${pbNodePos(mm.node_id, 64, 320).y}px; width: 272px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === mm.node_id ? 'border-sky-400 shadow-[0_0_18px_rgba(56,189,248,0.22)]' : 'border-gh-steel hover:border-sky-400/70'"
+                class="rounded-xl bg-[#0a111b] border-2 shadow-xl overflow-visible">
+                <div class="h-[38px] px-3 bg-[#091728] border-b border-sky-500/35 rounded-t-[6px] flex items-center justify-between">
+                  <div class="flex items-center space-x-2 min-w-0">
+                    <span class="w-2 h-2 rounded-full shrink-0" :class="mm.online ? 'bg-gh-green' : 'bg-sky-400'"></span>
+                    <span class="font-extrabold text-sky-300 text-[10.5px] truncate" x-text="mm.title || (`Mech-Mini · ${mm.alias_name || 'Node'}`)"></span>
+                  </div>
+                  <button type="button" @click.stop="pbOpenInspector(mm.node_id, 'mech_mini')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-sky-500/35 text-[9.5px] text-sky-300 hover:bg-sky-500/20 font-bold">⚙</button>
+                </div>
+
+                <div class="divide-y divide-gh-border/50 overflow-visible">
+                  <template x-for="pin in (mm.pins || [])" :key="mm.node_id + '_' + pin.tag">
+                    <div class="h-[28px] px-3 flex items-center justify-between relative overflow-visible">
+                      <template x-if="!pin.is_input">
+                        <div data-pb-port="1"
+                          data-port-dir="in"
+                          data-port-kind="dio_pin"
+                          data-io-role="hw_out_sink"
+                          :data-node-id="mm.node_id"
+                          :data-port-key="pin.tag"
+                          :data-payload="pin.tag"
+                          @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'hw_out_sink', nodeId: mm.node_id, portKey: pin.tag, payload: pin.tag })"
+                          style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                          :class="pbPortVisualClass('in', 'dio_pin', mm.node_id, pin.tag, false, pin.value, 'hw_out_sink')"
+                          class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                      </template>
+
+                      <div class="flex items-center space-x-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0" :class="pin.value ? 'bg-[#22c55e]' : 'bg-[#222d3d]'"></span>
+                        <span class="text-[9px] px-1 rounded border font-extrabold shrink-0"
+                          :class="pin.is_input ? 'border-cyan-500/35 text-gh-cyan' : 'border-emerald-500/35 text-gh-green'"
+                          x-text="pin.io_type || 'DI'"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pin.label || pin.short_name"></span>
+                      </div>
+                      <span class="text-[9px] text-gh-muted truncate ml-1 mr-1.5"
+                        x-text="(pin.io_type === 'AI' || pin.io_type === 'AO') ? `${pin.tag} (${Number(pin.num_val || 0).toFixed(2)})` : pin.tag"></span>
+
+                      <div data-pb-port="1"
+                        data-port-dir="out"
+                        data-port-kind="dio_pin"
+                        :data-io-role="pin.is_input ? 'hw_in' : 'hw_out'"
+                        :data-node-id="mm.node_id"
+                        :data-port-key="pin.tag"
+                        :data-payload="pin.tag"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'dio_pin', ioRole: pin.is_input ? 'hw_in' : 'hw_out', nodeId: mm.node_id, portKey: pin.tag, payload: pin.tag })"
+                        style="right: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('out', 'dio_pin', mm.node_id, pin.tag, false, pin.value, pin.is_input ? 'hw_in' : 'hw_out')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold text-sky-300 shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full" :class="mm.online ? 'bg-gh-green' : 'bg-gh-amber'"></span>
+                <span x-text="`${mm.board_name || 'Mech-Mini'} · ${mm.endpoint || 'UDP/USB'}`"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (A4) ONBOARD DIGITAL I/O & RELAYS (`hal_io_points`) -->
+          <template x-for="loc in pbLocalIoNodes.filter(l => pbIsNodeOnActiveSheet(l.node_id))" :key="loc.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, loc.node_id, 'local_io')"
+              @dblclick.stop="pbOpenInspector(loc.node_id, 'local_io')"
+              :style="`left: ${pbNodePos(loc.node_id, 64, 352).x}px; top: ${pbNodePos(loc.node_id, 64, 352).y}px; width: 272px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === loc.node_id ? 'border-gh-cyan shadow-[0_0_18px_rgba(88,166,255,0.22)]' : 'border-gh-steel hover:border-gh-cyan/70'"
+                class="rounded-xl bg-[#0b1119] border-2 shadow-xl overflow-visible">
+                <div class="h-[38px] px-3 bg-[#091522] border-b border-cyan-500/30 rounded-t-[6px] flex items-center justify-between">
+                  <span class="font-extrabold text-gh-cyan text-[10.5px] truncate" x-text="loc.title"></span>
+                  <button type="button" @click.stop="pbOpenInspector(loc.node_id, 'local_io')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-cyan-500/30 text-[9.5px] text-gh-cyan font-bold">⚙</button>
+                </div>
+
+                <div class="divide-y divide-gh-border/50 overflow-visible">
+                  <template x-for="pin in (loc.pins || [])" :key="loc.node_id + '_' + pin.tag">
+                    <div class="h-[28px] px-3 flex items-center justify-between relative overflow-visible">
+                      <template x-if="!pin.is_input">
+                        <div data-pb-port="1"
+                          data-port-dir="in"
+                          data-port-kind="dio_pin"
+                          data-io-role="hw_out_sink"
+                          :data-node-id="loc.node_id"
+                          :data-port-key="pin.tag"
+                          :data-payload="pin.tag"
+                          @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'hw_out_sink', nodeId: loc.node_id, portKey: pin.tag, payload: pin.tag })"
+                          style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                          :class="pbPortVisualClass('in', 'dio_pin', loc.node_id, pin.tag, false, pin.value, 'hw_out_sink')"
+                          class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                      </template>
+
+                      <div class="flex items-center space-x-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0" :class="pin.value ? 'bg-[#22c55e] shadow-[0_0_8px_#22c55e]' : 'bg-[#222d3d]'"></span>
+                        <span class="text-[9px] px-1 rounded border font-extrabold shrink-0"
+                          :class="pin.is_input ? 'border-cyan-500/35 text-gh-cyan' : 'border-emerald-500/35 text-gh-green'"
+                          x-text="pin.io_type || 'DI'"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pin.label"></span>
+                      </div>
+                      <span class="text-[9px] text-gh-muted truncate ml-1 mr-1.5"
+                        x-text="(pin.io_type === 'AI' || pin.io_type === 'AO') ? `${pin.tag} (${Number(pin.num_val || 0).toFixed(2)})` : pin.tag"></span>
+
+                      <div data-pb-port="1"
+                        data-port-dir="out"
+                        data-port-kind="dio_pin"
+                        :data-io-role="pin.is_input ? 'hw_in' : 'hw_out'"
+                        :data-node-id="loc.node_id"
+                        :data-port-key="pin.tag"
+                        :data-payload="pin.tag"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'dio_pin', ioRole: pin.is_input ? 'hw_in' : 'hw_out', nodeId: loc.node_id, portKey: pin.tag, payload: pin.tag })"
+                        style="right: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('out', 'dio_pin', loc.node_id, pin.tag, false, pin.value, pin.is_input ? 'hw_in' : 'hw_out')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold text-gh-cyan shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full bg-gh-cyan"></span>
+                <span x-text="`Local HAL · ${loc.hal_profile || 'GPIO'}`"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (A4) WAVE 2.4 HARDWARE CARDS: PARPORT (`ppdev`), COMEDI PCI/PCIe, MECH-DRIVER EGW-3001 -->
+          <template x-for="hwc in [...(pbParportNodes || []), ...(pbComediNodes || []), ...(pbMechDriverEdgeNodes || [])].filter(h => pbIsNodeOnActiveSheet(h.node_id))" :key="'hwc_' + hwc.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, hwc.node_id, hwc.node_type)"
+              @dblclick.stop="pbOpenInspector(hwc.node_id, hwc.node_type)"
+              :style="`left: ${pbNodePos(hwc.node_id, 64, 160).x}px; top: ${pbNodePos(hwc.node_id, 64, 160).y}px; width: 272px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === hwc.node_id ? 'border-gh-cyan shadow-[0_0_18px_rgba(88,166,255,0.22)]' : 'border-gh-steel hover:border-gh-cyan/70'"
+                class="rounded-xl bg-[#0b1119] border-2 shadow-xl overflow-visible">
+                <div class="h-[38px] px-3 border-b rounded-t-[6px] flex items-center justify-between"
+                  :class="hwc.node_type === 'parport_card' ? 'bg-[#101326] border-indigo-500/35' : (hwc.node_type === 'comedi_card' ? 'bg-[#1f1308] border-orange-500/35' : 'bg-[#081b15] border-emerald-500/35')">
+                  <span class="font-extrabold text-[10.5px] truncate"
+                    :class="hwc.node_type === 'parport_card' ? 'text-indigo-300' : (hwc.node_type === 'comedi_card' ? 'text-orange-300' : 'text-emerald-300')"
+                    x-text="hwc.title"></span>
+                  <button type="button" @click.stop="pbOpenInspector(hwc.node_id, hwc.node_type)"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-white/15 text-[9.5px] text-gh-cyan font-bold">⚙</button>
+                </div>
+
+                <div class="divide-y divide-gh-border/50 overflow-visible">
+                  <template x-for="pin in (hwc.pins || [])" :key="hwc.node_id + '_' + pin.tag">
+                    <div class="h-[28px] px-3 flex items-center justify-between relative overflow-visible">
+                      <template x-if="!pin.is_input">
+                        <div data-pb-port="1"
+                          data-port-dir="in"
+                          data-port-kind="dio_pin"
+                          data-io-role="hw_out_sink"
+                          :data-node-id="hwc.node_id"
+                          :data-port-key="pin.tag"
+                          :data-payload="pin.tag"
+                          @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'hw_out_sink', nodeId: hwc.node_id, portKey: pin.tag, payload: pin.tag })"
+                          style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                          :class="pbPortVisualClass('in', 'dio_pin', hwc.node_id, pin.tag, false, pin.value, 'hw_out_sink')"
+                          class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                      </template>
+
+                      <div class="flex items-center space-x-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0" :class="pin.quality_good === false ? 'bg-gh-coral animate-pulse' : (pin.value ? 'bg-[#22c55e] shadow-[0_0_8px_#22c55e]' : 'bg-[#222d3d]')"></span>
+                        <span class="text-[8.5px] px-1 rounded border font-extrabold shrink-0"
+                          :class="pin.is_input ? 'border-cyan-500/35 text-gh-cyan' : 'border-emerald-500/35 text-gh-green'"
+                          x-text="pin.io_type || 'DI'"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pin.label || pin.short_name"></span>
+                      </div>
+                      <span class="text-[9px] truncate ml-1 mr-1.5"
+                        :class="pin.quality_good === false ? 'text-gh-coral font-bold' : 'text-gh-muted'"
+                        x-text="pin.quality_good === false ? `${pin.tag} [STALE]` : ((pin.io_type === 'AI' || pin.io_type === 'AO') ? `${pin.tag} (${Number(pin.num_val || 0).toFixed(2)})` : pin.tag)"></span>
+
+                      <div data-pb-port="1"
+                        data-port-dir="out"
+                        data-port-kind="dio_pin"
+                        :data-io-role="pin.is_input ? 'hw_in' : 'hw_out'"
+                        :data-node-id="hwc.node_id"
+                        :data-port-key="pin.tag"
+                        :data-payload="pin.tag"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'dio_pin', ioRole: pin.is_input ? 'hw_in' : 'hw_out', nodeId: hwc.node_id, portKey: pin.tag, payload: pin.tag })"
+                        style="right: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('out', 'dio_pin', hwc.node_id, pin.tag, false, pin.value, pin.is_input ? 'hw_in' : 'hw_out')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full"
+                  :class="hwc.node_type === 'mech_driver_edge' ? (hwc.online ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : 'bg-gh-coral animate-pulse') : 'bg-gh-cyan'"></span>
+                <span class="text-gh-cyan" x-text="hwc.node_type === 'mech_driver_edge' ? `${hwc.online ? 'ONLINE' : 'STALE'} · ${(hwc.meta && hwc.meta.reflexes ? hwc.meta.reflexes.length : 0)} Reflex(es)` : `${hwc.dev_path || hwc.family_name} · ${(hwc.pins || []).length} Pins`"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (B) DRIVE / CONTROLLER DIGITAL I/O BLOCK NODES -->
+          <template x-for="blk in pbDioBlocks.filter(b => pbIsNodeOnActiveSheet(b.node_id))" :key="blk.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, blk.node_id, 'dio_block')"
+              :style="`left: ${pbNodePos(blk.node_id, 64, 288).x}px; top: ${pbNodePos(blk.node_id, 64, 288).y}px; width: 256px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === blk.node_id ? 'border-gh-cyan shadow-[0_0_18px_rgba(121,192,255,0.2)]' : 'border-gh-steel hover:border-gh-cyan/60'"
+                class="rounded-xl bg-[#0b1119] border-2 shadow-xl overflow-visible">
+                <div class="h-[38px] px-3 bg-[#091522] border-b border-cyan-500/30 rounded-t-[6px] flex items-center justify-between">
+                  <span class="font-extrabold text-gh-cyan text-[10.5px] truncate" x-text="blk.title"></span>
+                  <span class="text-[9px] text-gh-muted font-bold">BOOL OUT</span>
+                </div>
+
+                <div class="divide-y divide-gh-border/50 overflow-visible">
+                  <template x-for="pin in (blk.pins || [])" :key="blk.node_id + '_' + pin.tag">
+                    <div class="h-[28px] px-3 flex items-center justify-between relative overflow-visible"
+                      :class="(pbRecentBlipTag === pin.tag && Date.now() < pbRecentBlipUntil) ? 'bg-emerald-500/20' : ''">
+                      <div class="flex items-center space-x-2 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0 transition"
+                          :class="pin.value ? 'bg-[#22c55e] shadow-[0_0_8px_#22c55e]' : 'bg-[#222d3d]'"></span>
+                        <span class="text-[8.5px] px-1 rounded border font-extrabold shrink-0"
+                          :class="(pin.is_input !== false) ? 'border-cyan-500/35 text-gh-cyan' : 'border-emerald-500/35 text-gh-green'"
+                          x-text="pin.io_type || 'DI'"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pin.label"></span>
+                      </div>
+                      <span class="text-[9px] truncate ml-1 mr-2.5 font-bold"
+                        :class="pin.value ? 'text-[#22c55e]' : 'text-gh-muted'"
+                        x-text="(pin.io_type === 'AI' || pin.io_type === 'AO') ? Number(pin.num_val || 0).toFixed(2) : (pin.value ? 'HIGH (1)' : 'LOW (0)')"></span>
+
+                      <div data-pb-port="1"
+                        data-port-dir="out"
+                        data-port-kind="dio_pin"
+                        :data-io-role="(pin.is_input !== false) ? 'hw_in' : 'hw_out'"
+                        :data-node-id="blk.node_id"
+                        :data-port-key="pin.tag"
+                        :data-payload="pin.tag"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'dio_pin', ioRole: (pin.is_input !== false) ? 'hw_in' : 'hw_out', nodeId: blk.node_id, portKey: pin.tag, payload: pin.tag })"
+                        :title="`Drag or click ${pin.tag} -> Equipment Bundle / Axis Pin`"
+                        style="right: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('out', 'dio_pin', blk.node_id, pin.tag, false, pin.value, (pin.is_input !== false) ? 'hw_in' : 'hw_out')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold text-gh-cyan shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full"
+                  :class="(blk.pins || []).some(p => p.value) ? 'bg-[#22c55e] shadow-[0_0_6px_#22c55e]' : 'bg-gh-cyan'"></span>
+                <span x-text="`${(blk.pins || []).filter(p => p.value).length}/${(blk.pins || []).length} HIGH`"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (C) AXIS SUPERVISOR NODES (CIA402, VALVE_2COIL & VALVE_PROP_AO) -->
+          <template x-for="ax in pbAxes.filter(a => pbIsNodeOnActiveSheet('axis_' + a.name))" :key="'node_ax_' + ax.name">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, 'axis_' + ax.name, 'axis_supervisor')"
+              @dblclick.stop="pbOpenInspector('axis_' + ax.name, 'axis_supervisor')"
+              :style="`left: ${pbNodePos('axis_' + ax.name, 576, 64).x}px; top: ${pbNodePos('axis_' + ax.name, 576, 64).y}px; width: 304px; z-index: 16;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === ('axis_' + ax.name) ? 'border-gh-green shadow-[0_0_20px_rgba(63,185,80,0.22)]' : 'border-gh-steel hover:border-gh-green/70'"
+                class="rounded-xl bg-[#0b1219] border-2 shadow-2xl overflow-visible">
+
+                <div class="h-[38px] px-3 bg-[#091a14] border-b border-emerald-500/35 rounded-t-[6px] flex items-center justify-between">
+                  <div class="flex items-center space-x-1.5 min-w-0">
+                    <span class="w-2 h-2 rounded-full bg-gh-green shrink-0"></span>
+                    <span class="font-extrabold text-gh-green text-[11px] truncate" x-text="`g.bundles.${ax.name}`"></span>
+                    <span class="text-[8.5px] px-1.5 py-0.2 rounded bg-black/40 border border-emerald-500/30 text-gh-amber font-extrabold"
+                      x-text="ax.drive_mode === 'VALVE_2COIL' ? '2-COIL' : (ax.drive_mode === 'VALVE_PROP_AO' ? 'PROP AO' : (ax.drive_mode === 'MOTOR_PWM_DIR' ? 'PWM+DIR' : 'CIA402'))"></span>
+                    <span class="text-[9px] px-1 py-0.2 rounded bg-black/40 border border-emerald-500/30 text-gh-cyan font-bold" x-text="ax.units || 'in'"></span>
+                  </div>
+                  <button type="button" @click.stop="pbOpenInspector('axis_' + ax.name, 'axis_supervisor')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-emerald-500/30 text-[9.5px] text-gh-green hover:bg-emerald-500/20 font-bold">⚙</button>
+                </div>
+
+                <div class="py-1.5 divide-y divide-gh-border/40 overflow-visible">
+                  <!-- Row 0: Drive IN (CIA402) -->
+                  <template x-if="!ax.drive_mode || ax.drive_mode === 'CIA402'">
+                    <div class="h-[30px] px-3.5 flex items-center justify-between relative overflow-visible">
+                      <div data-pb-port="1"
+                        data-port-dir="in"
+                        data-port-kind="drive_channel"
+                        :data-node-id="'axis_' + ax.name"
+                        data-port-key="drive_in"
+                        :data-axis-name="ax.name"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'drive_channel', nodeId: 'axis_' + ax.name, portKey: 'drive_in', axisName: ax.name })"
+                        @contextmenu.prevent.stop="pbToggleAxisPortPolarity(ax.name, 'drive_in')"
+                        title="Drive IN — Drag or click to connect EtherCAT or MechLink [AXIS] Drive Channel"
+                        style="left: -9px; top: 7px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('in', 'drive_channel', 'axis_' + ax.name, 'drive_in', Boolean(ax.invert_dir))"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+
+                      <div class="flex items-center space-x-1.5">
+                        <span class="text-[10px] font-extrabold text-gh-amber">Drive IN</span>
+                        <button type="button" data-pb-polarity="1"
+                          @pointerdown.stop
+                          @click.stop="pbToggleAxisPortPolarity(ax.name, 'drive_in')"
+                          :class="ax.invert_dir ? 'border-amber-500/60 bg-amber-500/15 text-gh-amber' : 'border-gh-border bg-black/30 text-gh-muted hover:text-white'"
+                          class="text-[8.5px] px-1.5 py-0.2 rounded border font-extrabold transition"
+                          x-text="ax.invert_dir ? '○ REV' : '● FWD'"></button>
+                      </div>
+                      <span class="text-[9.5px] font-bold"
+                        :class="ax._drive_unwired ? 'text-gh-coral italic' : 'text-gh-text'"
+                        x-text="ax._drive_unwired ? 'unwired' : `${(!ax.bus_id || ax.bus_id==='ECAT') ? 'MOTION' : ax.bus_id}.AXIS${ax.motion_axis_idx}`"></span>
+                    </div>
+                  </template>
+
+                  <!-- Cross-Bus Valve / PWM+Dir + Linear Encoder Ports -->
+                  <template x-if="ax.drive_mode === 'VALVE_2COIL' || ax.drive_mode === 'VALVE_PROP_AO' || ax.drive_mode === 'MOTOR_PWM_DIR'">
+                    <div class="divide-y divide-gh-border/40 overflow-visible">
+                      <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                        <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_in"
+                          :data-node-id="'axis_' + ax.name" data-port-key="pos_feedback" :data-axis-name="ax.name"
+                          @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_in', nodeId: 'axis_' + ax.name, portKey: 'pos_feedback', axisName: ax.name })"
+                          style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                          :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'pos_feedback', false, false, 'bundle_in')"
+                          class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                        <span class="text-[10px] font-extrabold text-gh-cyan">Pos Feedback</span>
+                        <span class="text-[9.5px] truncate max-w-[148px]"
+                          :class="ax.pos_feedback_tag ? 'text-gh-text font-bold' : 'text-gh-coral italic'"
+                          x-text="ax.pos_feedback_tag || 'unwired (AI/CNT)'"></span>
+                      </div>
+
+                      <template x-if="ax.drive_mode === 'MOTOR_PWM_DIR'">
+                        <div class="divide-y divide-gh-border/40 overflow-visible">
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="pwm_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'pwm_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'pwm_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-extrabold text-gh-amber">PWM / Speed Out</span>
+                            <span class="text-[9.5px] truncate max-w-[138px]" :class="ax.pwm_out_tag ? 'text-gh-text font-bold' : 'text-gh-coral italic'" x-text="ax.pwm_out_tag || 'unwired (0..100%)'"></span>
+                          </div>
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="fwd_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'fwd_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'fwd_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-extrabold text-gh-green">Fwd DO</span>
+                            <span class="text-[9.5px] truncate max-w-[148px]" :class="ax.fwd_out_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'" x-text="ax.fwd_out_tag || 'unwired'"></span>
+                          </div>
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="rev_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'rev_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'rev_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-extrabold text-gh-green">Rev DO</span>
+                            <span class="text-[9.5px] truncate max-w-[148px]" :class="ax.rev_out_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'" x-text="ax.rev_out_tag || 'unwired'"></span>
+                          </div>
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="brake_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'brake_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'brake_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-bold text-gh-purple">Brake Release DO</span>
+                            <span class="text-[9.5px] truncate max-w-[138px]" :class="ax.brake_out_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'" x-text="ax.brake_out_tag || 'optional'"></span>
+                          </div>
+                        </div>
+                      </template>
+
+                      <template x-if="ax.drive_mode === 'VALVE_2COIL'">
+                        <div class="divide-y divide-gh-border/40 overflow-visible">
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="extend_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'extend_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'extend_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-extrabold text-gh-green">Extend DO</span>
+                            <span class="text-[9.5px] truncate max-w-[148px]" :class="ax.extend_out_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'" x-text="ax.extend_out_tag || 'unwired'"></span>
+                          </div>
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="retract_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'retract_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'retract_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-extrabold text-gh-green">Retract DO</span>
+                            <span class="text-[9.5px] truncate max-w-[148px]" :class="ax.retract_out_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'" x-text="ax.retract_out_tag || 'unwired'"></span>
+                          </div>
+                          <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                            <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                              :data-node-id="'axis_' + ax.name" data-port-key="fast_out" :data-axis-name="ax.name"
+                              @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'fast_out', axisName: ax.name })"
+                              style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                              :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'fast_out', false, false, 'bundle_out')"
+                              class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                            <span class="text-[10px] font-bold text-gh-amber">Fast / 2-Spd DO</span>
+                            <span class="text-[9.5px] truncate max-w-[148px]" :class="ax.fast_out_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'" x-text="ax.fast_out_tag || 'optional'"></span>
+                          </div>
+                        </div>
+                      </template>
+
+                      <template x-if="ax.drive_mode === 'VALVE_PROP_AO'">
+                        <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                          <div data-pb-port="1" data-port-dir="in" data-port-kind="dio_pin" data-io-role="bundle_out"
+                            :data-node-id="'axis_' + ax.name" data-port-key="prop_out" :data-axis-name="ax.name"
+                            @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_out', nodeId: 'axis_' + ax.name, portKey: 'prop_out', axisName: ax.name })"
+                            style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                            :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'prop_out', false, false, 'bundle_out')"
+                            class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                          <span class="text-[10px] font-extrabold text-gh-purple">Prop Valve AO</span>
+                          <span class="text-[9.5px] truncate max-w-[148px]" :class="ax.prop_out_tag ? 'text-gh-text font-bold' : 'text-gh-coral italic'" x-text="ax.prop_out_tag || 'unwired (±100%)'"></span>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+
+                  <!-- Row 1: Home Switch -->
+                  <div class="h-[30px] px-3.5 flex items-center justify-between relative overflow-visible">
+                    <div data-pb-port="1"
+                      data-port-dir="in"
+                      data-port-kind="dio_pin"
+                      data-io-role="bundle_in"
+                      :data-node-id="'axis_' + ax.name"
+                      data-port-key="home"
+                      :data-axis-name="ax.name"
+                      @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_in', nodeId: 'axis_' + ax.name, portKey: 'home', axisName: ax.name })"
+                      @contextmenu.prevent.stop="pbToggleAxisPortPolarity(ax.name, 'home')"
+                      style="left: -9px; top: 7px; width: 16px; height: 16px;"
+                      :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'home', Boolean(ax.pin_home_invert), false, 'bundle_in')"
+                      class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+
+                    <div class="flex items-center space-x-1.5">
+                      <span class="text-[10px] font-bold text-gh-cyan">Home</span>
+                      <button type="button" data-pb-polarity="1"
+                        @pointerdown.stop
+                        @click.stop="pbToggleAxisPortPolarity(ax.name, 'home')"
+                        :class="ax.pin_home_invert ? 'border-amber-500/60 bg-amber-500/15 text-gh-amber' : 'border-cyan-500/35 bg-cyan-500/10 text-gh-cyan'"
+                        class="text-[8.5px] px-1.5 py-0.2 rounded border font-extrabold hover:brightness-125 transition"
+                        x-text="ax.pin_home_invert ? '○ NC' : '● NO'"></button>
+                    </div>
+                    <span class="text-[9.5px] truncate max-w-[140px]"
+                      :class="ax.pin_home_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'"
+                      x-text="ax.pin_home_tag || 'unwired'"></span>
+                  </div>
+
+                  <!-- Row 2: Lim- Switch -->
+                  <div class="h-[30px] px-3.5 flex items-center justify-between relative overflow-visible">
+                    <div data-pb-port="1"
+                      data-port-dir="in"
+                      data-port-kind="dio_pin"
+                      data-io-role="bundle_in"
+                      :data-node-id="'axis_' + ax.name"
+                      data-port-key="lim_neg"
+                      :data-axis-name="ax.name"
+                      @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_in', nodeId: 'axis_' + ax.name, portKey: 'lim_neg', axisName: ax.name })"
+                      @contextmenu.prevent.stop="pbToggleAxisPortPolarity(ax.name, 'lim_neg')"
+                      style="left: -9px; top: 7px; width: 16px; height: 16px;"
+                      :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'lim_neg', Boolean(ax.pin_lim_neg_invert), false, 'bundle_in')"
+                      class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+
+                    <div class="flex items-center space-x-1.5">
+                      <span class="text-[10px] font-bold text-gh-cyan">Lim −</span>
+                      <button type="button" data-pb-polarity="1"
+                        @pointerdown.stop
+                        @click.stop="pbToggleAxisPortPolarity(ax.name, 'lim_neg')"
+                        :class="ax.pin_lim_neg_invert ? 'border-amber-500/60 bg-amber-500/15 text-gh-amber' : 'border-cyan-500/35 bg-cyan-500/10 text-gh-cyan'"
+                        class="text-[8.5px] px-1.5 py-0.2 rounded border font-extrabold hover:brightness-125 transition"
+                        x-text="ax.pin_lim_neg_invert ? '○ NC' : '● NO'"></button>
+                    </div>
+                    <span class="text-[9.5px] truncate max-w-[140px]"
+                      :class="ax.pin_lim_neg_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'"
+                      x-text="ax.pin_lim_neg_tag || 'unwired'"></span>
+                  </div>
+
+                  <!-- Row 3: Lim+ Switch -->
+                  <div class="h-[30px] px-3.5 flex items-center justify-between relative overflow-visible">
+                    <div data-pb-port="1"
+                      data-port-dir="in"
+                      data-port-kind="dio_pin"
+                      data-io-role="bundle_in"
+                      :data-node-id="'axis_' + ax.name"
+                      data-port-key="lim_pos"
+                      :data-axis-name="ax.name"
+                      @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_in', nodeId: 'axis_' + ax.name, portKey: 'lim_pos', axisName: ax.name })"
+                      @contextmenu.prevent.stop="pbToggleAxisPortPolarity(ax.name, 'lim_pos')"
+                      style="left: -9px; top: 7px; width: 16px; height: 16px;"
+                      :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'lim_pos', Boolean(ax.pin_lim_pos_invert), false, 'bundle_in')"
+                      class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+
+                    <div class="flex items-center space-x-1.5">
+                      <span class="text-[10px] font-bold text-gh-cyan">Lim +</span>
+                      <button type="button" data-pb-polarity="1"
+                        @pointerdown.stop
+                        @click.stop="pbToggleAxisPortPolarity(ax.name, 'lim_pos')"
+                        :class="ax.pin_lim_pos_invert ? 'border-amber-500/60 bg-amber-500/15 text-gh-amber' : 'border-cyan-500/35 bg-cyan-500/10 text-gh-cyan'"
+                        class="text-[8.5px] px-1.5 py-0.2 rounded border font-extrabold hover:brightness-125 transition"
+                        x-text="ax.pin_lim_pos_invert ? '○ NC' : '● NO'"></button>
+                    </div>
+                    <span class="text-[9.5px] truncate max-w-[140px]"
+                      :class="ax.pin_lim_pos_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'"
+                      x-text="ax.pin_lim_pos_tag || 'unwired'"></span>
+                  </div>
+
+                  <!-- Row 4: EStop Switch -->
+                  <div class="h-[30px] px-3.5 flex items-center justify-between relative overflow-visible">
+                    <div data-pb-port="1"
+                      data-port-dir="in"
+                      data-port-kind="dio_pin"
+                      data-io-role="bundle_in"
+                      :data-node-id="'axis_' + ax.name"
+                      data-port-key="estop"
+                      :data-axis-name="ax.name"
+                      @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'bundle_in', nodeId: 'axis_' + ax.name, portKey: 'estop', axisName: ax.name })"
+                      @contextmenu.prevent.stop="pbToggleAxisPortPolarity(ax.name, 'estop')"
+                      style="left: -9px; top: 7px; width: 16px; height: 16px;"
+                      :class="pbPortVisualClass('in', 'dio_pin', 'axis_' + ax.name, 'estop', Boolean(ax.pin_estop_invert), false, 'bundle_in')"
+                      class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+
+                    <div class="flex items-center space-x-1.5">
+                      <span class="text-[10px] font-bold text-gh-coral">E-Stop</span>
+                      <button type="button" data-pb-polarity="1"
+                        @pointerdown.stop
+                        @click.stop="pbToggleAxisPortPolarity(ax.name, 'estop')"
+                        :class="ax.pin_estop_invert ? 'border-amber-500/60 bg-amber-500/15 text-gh-amber' : 'border-cyan-500/35 bg-cyan-500/10 text-gh-cyan'"
+                        class="text-[8.5px] px-1.5 py-0.2 rounded border font-extrabold hover:brightness-125 transition"
+                        x-text="ax.pin_estop_invert ? '○ NC' : '● NO'"></button>
+                    </div>
+                    <span class="text-[9.5px] truncate max-w-[140px]"
+                      :class="ax.pin_estop_tag ? 'text-gh-text font-bold' : 'text-gh-muted italic'"
+                      x-text="ax.pin_estop_tag || 'unwired'"></span>
+                  </div>
+                </div>
+
+                <div class="px-3 py-1.5 border-t flex items-center space-x-1.5 text-[9.5px] font-extrabold leading-tight"
+                  :class="pbAxisDiagnostic(ax).barCls"
+                  :title="pbAxisDiagnostic(ax).text">
+                  <span class="w-2 h-2 rounded-full shrink-0" :class="pbAxisDiagnostic(ax).dotCls"></span>
+                  <span class="truncate" x-text="pbAxisDiagnostic(ax).text"></span>
+                </div>
+
+                <div class="px-3 py-1.5 bg-[#070b10] border-t border-gh-border rounded-b-[6px] flex items-center justify-between text-[9.5px] text-gh-muted">
+                  <span x-text="(!ax.drive_mode || ax.drive_mode === 'CIA402') ? `${Number(ax.pulses_per_unit || 10000).toFixed(1)} p/${ax.units || 'in'}` : `band ±${ax.in_pos_band ?? 0.015} · win ${ax.approach_window ?? 0.25}`"></span>
+                  <span x-text="`[${ax.soft_min}..${ax.soft_max} ${ax.units || 'in'}]`"></span>
+                </div>
+              </div>
+
+              <div class="mt-1.5 px-2.5 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full" :class="pbAxisStatusPill(ax).dot"></span>
+                <span :class="pbAxisStatusPill(ax).tone" x-text="pbAxisStatusPill(ax).text"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (C2) LOGICAL EQUIPMENT BUNDLE NODES (`CYLINDER`, `PRIMEMOVER`, `LOOP`) -->
+          <template x-for="eb in (pbEquipmentBundles || []).filter(b => pbIsNodeOnActiveSheet('bundle_' + b.bundle_name))" :key="'node_eb_' + eb.bundle_name">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, 'bundle_' + eb.bundle_name, 'equipment_bundle')"
+              @dblclick.stop="pbOpenInspector('bundle_' + eb.bundle_name, 'equipment_bundle')"
+              :style="`left: ${pbNodePos('bundle_' + eb.bundle_name, 624, 144).x}px; top: ${pbNodePos('bundle_' + eb.bundle_name, 624, 144).y}px; width: 304px; z-index: 16;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === ('bundle_' + eb.bundle_name) ? pbBundleCardTheme(eb).selectedBorder : pbBundleCardTheme(eb).idleBorder"
+                class="rounded-xl bg-[#0b1219] border-2 shadow-2xl overflow-visible">
+
+                <div class="h-[38px] px-3 border-b rounded-t-[6px] flex items-center justify-between" :class="pbBundleCardTheme(eb).headerCls">
+                  <div class="flex items-center space-x-1.5 min-w-0">
+                    <span class="w-2 h-2 rounded-full shrink-0" :class="pbBundleCardTheme(eb).dotCls"></span>
+                    <span class="font-extrabold text-[11px] truncate" :class="pbBundleCardTheme(eb).titleCls" x-text="`g.bundles.${eb.bundle_name}`"></span>
+                    <span class="text-[8.5px] px-1.5 py-0.2 rounded bg-black/45 border font-extrabold shrink-0"
+                      :class="pbBundleCardTheme(eb).badgeCls"
+                      x-text="pbBundleSubBadge(eb)"></span>
+                  </div>
+                  <button type="button" @click.stop="pbOpenInspector('bundle_' + eb.bundle_name, 'equipment_bundle')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-white/15 text-[9.5px] font-bold hover:brightness-125"
+                    :class="pbBundleCardTheme(eb).titleCls">⚙</button>
+                </div>
+
+                <div class="py-1 divide-y divide-gh-border/40 overflow-visible">
+                  <template x-for="pd in pbBundlePinDefs(eb)" :key="eb.bundle_name + '_' + pd.key">
+                    <div class="h-[28px] px-3.5 flex items-center justify-between relative overflow-visible">
+                      <div data-pb-port="1"
+                        data-port-dir="in"
+                        data-port-kind="dio_pin"
+                        :data-io-role="pd.isOutput ? 'bundle_out' : 'bundle_in'"
+                        :data-node-id="'bundle_' + eb.bundle_name"
+                        :data-port-key="pd.key"
+                        :data-bundle-name="eb.bundle_name"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: pd.isOutput ? 'bundle_out' : 'bundle_in', nodeId: 'bundle_' + eb.bundle_name, portKey: pd.key, bundleName: eb.bundle_name })"
+                        @contextmenu.prevent.stop="pbToggleBundlePinInvert(eb.bundle_name, pd.key)"
+                        style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('in', 'dio_pin', 'bundle_' + eb.bundle_name, pd.key, pbBundlePinInverted(eb, pd.key), false, pd.isOutput ? 'bundle_out' : 'bundle_in')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+
+                      <div class="flex items-center space-x-1.5 min-w-0">
+                        <span class="text-[8.5px] px-1 rounded border font-extrabold shrink-0"
+                          :class="pd.isOutput ? 'border-emerald-500/40 text-gh-green' : 'border-cyan-500/40 text-gh-cyan'"
+                          x-text="pd.badge"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pd.label"></span>
+                        <template x-if="pd.allowInvert">
+                          <button type="button" data-pb-polarity="1"
+                            @pointerdown.stop
+                            @click.stop="pbToggleBundlePinInvert(eb.bundle_name, pd.key)"
+                            :class="pbBundlePinInverted(eb, pd.key) ? 'border-amber-500/60 bg-amber-500/15 text-gh-amber' : 'border-gh-border bg-black/30 text-gh-muted'"
+                            class="text-[8px] px-1 py-0.1 rounded border font-extrabold transition"
+                            x-text="pbBundlePinInverted(eb, pd.key) ? 'INV' : 'NORM'"></button>
+                        </template>
+                      </div>
+                      <span class="text-[9.5px] truncate max-w-[128px]"
+                        :class="pbBundlePinTag(eb, pd.key) ? 'text-gh-text font-bold' : 'text-gh-muted italic'"
+                        x-text="pbBundlePinTag(eb, pd.key) || 'unwired'"></span>
+                    </div>
+                  </template>
+                </div>
+
+                <div class="px-3 py-1.5 border-t flex items-center space-x-1.5 text-[9.5px] font-extrabold leading-tight"
+                  :class="pbBundleDiagnostic(eb).barCls">
+                  <span class="w-2 h-2 rounded-full shrink-0" :class="pbBundleDiagnostic(eb).dotCls"></span>
+                  <span class="truncate" x-text="pbBundleDiagnostic(eb).text"></span>
+                </div>
+
+                <div class="px-3 py-1.5 bg-[#070b10] border-t border-gh-border rounded-b-[6px] flex items-center justify-between text-[9.5px] text-gh-muted">
+                  <span x-text="pbBundleFooterLeft(eb)"></span>
+                  <span x-text="pbBundleFooterRight(eb)"></span>
+                </div>
+              </div>
+
+              <div class="mt-1.5 px-2.5 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full" :class="pbBundleStatusPill(eb).dot"></span>
+                <span :class="pbBundleStatusPill(eb).tone" x-text="pbBundleStatusPill(eb).text"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- (D) MODBUS / PORT-BOUND FIELDBUS DEVICE NODES (WITH REAL WIREABLE PINS) -->
+          <template x-for="rem in pbRemoteDevices.filter(r => pbIsNodeOnActiveSheet(r.node_id))" :key="rem.node_id">
+            <div data-pb-node="1"
+              @pointerdown="pbStartNodeDrag($event, rem.node_id, 'remote_ip')"
+              @dblclick.stop="pbOpenInspector(rem.node_id, 'remote_ip')"
+              :style="`left: ${pbNodePos(rem.node_id, 64, 384).x}px; top: ${pbNodePos(rem.node_id, 64, 384).y}px; width: 272px; z-index: 15;`"
+              class="absolute select-none overflow-visible">
+              <div :class="pbSelectedNodeId === rem.node_id ? 'border-gh-purple shadow-[0_0_18px_rgba(210,168,255,0.22)]' : 'border-gh-steel hover:border-gh-purple/70'"
+                class="rounded-xl bg-[#0e0c18] border-2 shadow-xl overflow-visible">
+                <div class="h-[38px] px-3 bg-[#161026] border-b border-purple-500/30 rounded-t-[6px] flex items-center justify-between">
+                  <span class="font-extrabold text-gh-purple text-[11px] truncate" x-text="rem.name || rem.node_id"></span>
+                  <button type="button" @click.stop="pbOpenInspector(rem.node_id, 'remote_ip')"
+                    class="px-1.5 py-0.5 rounded bg-black/40 border border-purple-500/30 text-[9.5px] text-gh-purple font-bold">⚙</button>
+                </div>
+
+                <div class="px-3 py-1.5 bg-[#090710] border-b border-gh-border/60 flex items-center justify-between text-[9.5px]">
+                  <span class="font-bold text-gh-purple" x-text="rem.protocol || 'MODBUS_TCP'"></span>
+                  <span class="text-gh-cyan truncate ml-2" x-text="(rem.port_binding && rem.port_binding !== 'IP:Port') ? rem.port_binding : `${rem.ip}:${rem.port}`"></span>
+                </div>
+
+                <div class="divide-y divide-gh-border/50 overflow-visible">
+                  <template x-if="!rem.pins || rem.pins.length === 0">
+                    <div class="px-3 py-2 text-[9.5px] text-gh-muted italic flex items-center justify-between">
+                      <span>No pins defined yet</span>
+                      <button type="button" @click.stop="pbOpenInspector(rem.node_id, 'remote_ip')" class="text-gh-purple hover:underline font-bold">+ Add Pins</button>
+                    </div>
+                  </template>
+                  <template x-for="pin in (rem.pins || [])" :key="rem.node_id + '_' + pin.tag">
+                    <div class="h-[28px] px-3 flex items-center justify-between relative overflow-visible">
+                      <template x-if="!pin.is_input">
+                        <div data-pb-port="1"
+                          data-port-dir="in"
+                          data-port-kind="dio_pin"
+                          data-io-role="hw_out_sink"
+                          :data-node-id="rem.node_id"
+                          :data-port-key="pin.tag"
+                          :data-payload="pin.tag"
+                          @pointerdown="pbOnPortPointerDown($event, { dir: 'in', wireType: 'dio_pin', ioRole: 'hw_out_sink', nodeId: rem.node_id, portKey: pin.tag, payload: pin.tag })"
+                          style="left: -9px; top: 6px; width: 16px; height: 16px;"
+                          :class="pbPortVisualClass('in', 'dio_pin', rem.node_id, pin.tag, false, pin.value, 'hw_out_sink')"
+                          class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                      </template>
+
+                      <div class="flex items-center space-x-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0" :class="pin.value ? 'bg-[#22c55e]' : 'bg-[#222d3d]'"></span>
+                        <span class="text-[9px] px-1 rounded border font-extrabold shrink-0"
+                          :class="pin.is_input ? 'border-cyan-500/35 text-gh-cyan' : 'border-purple-500/35 text-gh-purple'"
+                          x-text="pin.io_type || 'DI'"></span>
+                        <span class="text-[10px] font-bold text-gh-text truncate" x-text="pin.label || pin.name"></span>
+                      </div>
+                      <span class="text-[9px] text-gh-muted truncate ml-1 mr-1.5"
+                        x-text="(pin.io_type === 'AI' || pin.io_type === 'AO') ? `${pin.tag} (${Number(pin.num_val || 0).toFixed(2)})` : pin.tag"></span>
+
+                      <div data-pb-port="1"
+                        data-port-dir="out"
+                        data-port-kind="dio_pin"
+                        :data-io-role="pin.is_input ? 'hw_in' : 'hw_out'"
+                        :data-node-id="rem.node_id"
+                        :data-port-key="pin.tag"
+                        :data-payload="pin.tag"
+                        @pointerdown="pbOnPortPointerDown($event, { dir: 'out', wireType: 'dio_pin', ioRole: pin.is_input ? 'hw_in' : 'hw_out', nodeId: rem.node_id, portKey: pin.tag, payload: pin.tag })"
+                        style="right: -9px; top: 6px; width: 16px; height: 16px;"
+                        :class="pbPortVisualClass('out', 'dio_pin', rem.node_id, pin.tag, false, pin.value, pin.is_input ? 'hw_in' : 'hw_out')"
+                        class="patchbay-port absolute rounded-full cursor-crosshair"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <div class="mt-1.5 px-2 py-0.5 rounded-md bg-[#080c12]/95 border border-gh-border inline-flex items-center space-x-1.5 text-[9.5px] font-bold text-gh-purple shadow whitespace-nowrap">
+                <span class="w-2 h-2 rounded-full bg-gh-purple"></span>
+                <span x-text="`${rem.protocol || 'MODBUS_TCP'} · ${(rem.pins || []).length} Pin(s)`"></span>
+              </div>
+            </div>
+          </template>
+
+          <!-- LAYER 3 (z-index: 30): ACTIVE RUBBER-BAND DRAG CABLE SVG -->
+          <svg id="patchbay-drag-svg" class="patchbay-drag-layer" xmlns="http://www.w3.org/2000/svg"></svg>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. RIGHT INSPECTOR DRAWER -->
+    <aside x-show="pbInspectorOpen" x-cloak
+      class="w-[388px] bg-[#0a0f17] border-l border-gh-border flex flex-col overflow-hidden shrink-0 z-30 shadow-2xl">
+
+      <!-- Inspector Header -->
+      <div class="px-4 py-2.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between shrink-0">
+        <div class="flex items-center space-x-2 min-w-0">
+          <span class="w-2 h-2 rounded-full"
+            :class="pbInspectorKind === 'ecat_drive' ? 'bg-gh-amber' : ((pbInspectorKind === 'axis_supervisor' || pbInspectorKind === 'equipment_bundle') ? 'bg-gh-green' : 'bg-gh-cyan')"></span>
+          <span class="font-extrabold text-white uppercase tracking-wider text-xs truncate"
+            x-text="pbInspectorKind === 'ecat_drive' ? 'EtherCAT Drive Inspector' : (pbInspectorKind === 'axis_supervisor' ? 'Axis Bundle Configurator' : (pbInspectorKind === 'equipment_bundle' ? 'Equipment Bundle Configurator' : (pbInspectorKind === 'mechlink_rack' ? 'MechLink P1AM Rack' : (pbInspectorKind === 'mech_mini' ? 'Mech-Mini Field Node' : (pbInspectorKind === 'local_io' ? 'Onboard Digital I/O' : (pbInspectorKind === 'parport_card' ? 'IEEE 1284 Parallel Port (ppdev)' : (pbInspectorKind === 'comedi_card' ? 'Comedi PCI/PCIe DAQ' : (pbInspectorKind === 'mech_driver_edge' ? 'Mech-Driver EGW-3001 Edge' : 'Port / Fieldbus Device'))))))))"></span>
+        </div>
+        <button type="button" @click="stopPatchbayFlickListen(); pbInspectorOpen = false"
+          class="px-2.5 py-0.5 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-muted hover:text-white font-bold">×</button>
+      </div>
+
+      <!-- Shared Sheet Placement Selector -->
+      <div x-show="pbSelectedNodeId" class="px-4 py-2 bg-[#070b11] border-b border-gh-border flex items-center justify-between gap-2 shrink-0">
+        <span class="text-[10px] font-bold text-gh-muted uppercase">Sheet Placement</span>
+        <select :value="pbNodeSheet(pbSelectedNodeId)" @change="pbSetNodeSheet(pbSelectedNodeId, $event.target.value)"
+          :disabled="!canEdit()"
+          class="bg-[#0b1017] border border-gh-steel rounded px-2 py-1 text-[10.5px] font-bold text-gh-amber">
+          <template x-for="sh in pbSheets" :key="'insp_sh_' + sh">
+            <option :value="sh" x-text="sh"></option>
+          </template>
+        </select>
+      </div>
+
+      <!-- (I) ETHERCAT DRIVE INSPECTOR -->
+      <template x-if="pbInspectorKind === 'ecat_drive' && pbSelectedDrive()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-amber-500/30 space-y-1">
+            <div class="font-extrabold text-gh-amber text-xs" x-text="`${pbSelectedDrive().vendor || 'Rtelligent'} ${pbSelectedDrive().model || pbSelectedDrive().name}`"></div>
+            <div class="text-[10px] text-gh-muted" x-text="`Slot #${pbSelectedDrive().slot || 1} · Channel MOTION.AXIS${pbSelectedDrive().motion_axis_idx}`"></div>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="lbl">EtherCAT Master NIC (<code class="text-gh-amber">MECH_ECAT_IFACE</code>)</label>
+              <select x-model="pbEthDraft.configured_iface" :disabled="!canEdit()" class="inp font-bold text-gh-amber">
+                <option value="auto">auto (Zero-Config Safe Physical Sweep)</option>
+                <option value="none">none (Disabled / Offline Simulation)</option>
+                <template x-for="nic in (pbEthDraft.candidate_ifaces || [])" :key="'nic_opt_' + nic">
+                  <option :value="nic" x-text="nic"></option>
+                </template>
+                <template x-if="pbEthDraft.configured_iface && pbEthDraft.configured_iface !== 'auto' && pbEthDraft.configured_iface !== 'none' && !(pbEthDraft.candidate_ifaces || []).includes(pbEthDraft.configured_iface)">
+                  <option :value="pbEthDraft.configured_iface" x-text="pbEthDraft.configured_iface"></option>
+                </template>
+              </select>
+              <div class="text-[9.5px] text-gh-muted mt-1">Management LAN, Wi-Fi, Tailscale, and default-route ports are strictly excluded.</div>
+            </div>
+
+            <div>
+              <label class="lbl">Peak Phase Current (<code class="text-gh-amber">CoE 0x2000</code>, mA)</label>
+              <input autocomplete="off" type="number" min="0" max="6000" step="100"
+                x-model.number="pbSelectedDrive().motor_current_ma"
+                @input="pbSyncDriveSettingsToEth(pbSelectedDrive())"
+                :disabled="!canEdit()"
+                class="inp font-bold text-gh-cyan">
+            </div>
+
+            <div>
+              <label class="lbl">Drive Microsteps / Rev (<code class="text-gh-amber">CoE 0x2001</code>)</label>
+              <input autocomplete="off" type="number" min="200" max="256000" step="200"
+                x-model.number="pbSelectedDrive().steps_per_rev"
+                @input="pbSyncDriveSettingsToEth(pbSelectedDrive())"
+                :disabled="!canEdit()"
+                class="inp font-bold text-gh-green">
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- (II) AXIS SUPERVISOR INSPECTOR -->
+      <template x-if="pbInspectorKind === 'axis_supervisor' && pbSelectedAxis()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+          <div class="p-2.5 rounded-xl border flex items-center space-x-2 text-[10.5px] font-extrabold leading-snug"
+            :class="pbAxisDiagnostic(pbSelectedAxis()).barCls">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="pbAxisDiagnostic(pbSelectedAxis()).dotCls"></span>
+            <span x-text="pbAxisDiagnostic(pbSelectedAxis()).text"></span>
+          </div>
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-7">
+              <label class="lbl">Axis Bundle (<code class="text-gh-green">g.bundles.&lt;NAME&gt;</code>)</label>
+              <input type="text" x-model="pbAxisNameDraft" autocomplete="off" spellcheck="false"
+                @blur="pbCommitAxisRename()" @keydown.enter.prevent="pbCommitAxisRename()"
+                :disabled="!canEdit()"
+                class="inp font-extrabold text-gh-green uppercase">
+            </div>
+            <div class="col-span-5">
+              <label class="lbl">Units</label>
+              <select x-model="pbSelectedAxis().units" @change="scheduleRenderWires()" :disabled="!canEdit()" class="inp font-bold text-gh-cyan">
+                <option value="in">in (inches)</option>
+                <option value="mm">mm (metric)</option>
+                <option value="rev">rev (turns)</option>
+                <option value="deg">deg (rotary)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="lbl">Owner Function Block (Compile-Time Single-Writer Gate)</label>
+            <select x-model="pbSelectedAxis().owner_block" :disabled="!canEdit()" class="inp font-bold text-gh-green">
+              <template x-for="ob in pbOwnerBlockOptions()" :key="'ax_own_' + ob.value">
+                <option :value="ob.value" x-text="ob.label"></option>
+              </template>
+            </select>
+          </div>
+
+          <div>
+            <label class="lbl">Actuator / Drive Mode</label>
+            <select x-model="pbSelectedAxis().drive_mode"
+              @change="pbOnAxisDriveModeChanged(pbSelectedAxis())"
+              :disabled="!canEdit()"
+              class="inp font-extrabold text-gh-amber">
+              <option value="CIA402">CIA402 — EtherCAT / MechLink Stepper or Servo Drive</option>
+              <option value="MOTOR_PWM_DIR">MOTOR_PWM_DIR — Uncoupled Motor PWM + Fwd/Rev + Linear Scale</option>
+              <option value="VALVE_2COIL">VALVE_2COIL — 2-Coil Directional Valve + Linear Scale</option>
+              <option value="VALVE_PROP_AO">VALVE_PROP_AO — Proportional Valve AO (±100%) + Scale</option>
+            </select>
+          </div>
+
+          <template x-if="!pbSelectedAxis().drive_mode || pbSelectedAxis().drive_mode === 'CIA402'">
+            <div class="grid grid-cols-12 gap-2.5">
+              <div class="col-span-4">
+                <label class="lbl">Bus ID</label>
+                <select x-model="pbSelectedAxis().bus_id" @change="scheduleNextTickWireRender()" :disabled="!canEdit()" class="inp font-bold text-gh-cyan">
+                  <template x-for="bid in pbAvailableBusIds()" :key="'bus_opt_' + bid">
+                    <option :value="bid" x-text="bid"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="col-span-4">
+                <label class="lbl">Drive Channel</label>
+                <select x-model.number="pbSelectedAxis().motion_axis_idx"
+                  @change="pbSelectedAxis()._drive_unwired = (Number(pbSelectedAxis().motion_axis_idx) < 0); if (Number(pbSelectedAxis().motion_axis_idx) >= 0 && pbSelectedAxis().bus_id === 'ECAT') pbEnsureDriveNodeForChannel(pbSelectedAxis().motion_axis_idx); scheduleNextTickWireRender()"
+                  :disabled="!canEdit()" class="inp font-bold text-gh-amber">
+                  <option value="-1" :value="-1">— Unwired —</option>
+                  <template x-for="ch in [0,1,2,3,4,5,6,7]" :key="'ax_ch_sel_' + ch">
+                    <option :value="ch" x-text="`AXIS${ch}`"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="col-span-4 flex items-end">
+                <label class="w-full h-[34px] px-2.5 rounded-lg bg-[#06090e] border border-gh-border flex items-center space-x-2 cursor-pointer">
+                  <input type="checkbox" :checked="Boolean(pbSelectedAxis().invert_dir)"
+                    @change="pbSelectedAxis().invert_dir = $event.target.checked ? 1 : 0; scheduleRenderWires()" :disabled="!canEdit()">
+                  <span class="text-[10.5px] font-bold text-gh-amber">Invert</span>
+                </label>
+              </div>
+            </div>
+          </template>
+
+          <template x-if="pbSelectedAxis().drive_mode === 'VALVE_2COIL' || pbSelectedAxis().drive_mode === 'VALVE_PROP_AO' || pbSelectedAxis().drive_mode === 'MOTOR_PWM_DIR'">
+            <div class="p-3 rounded-xl bg-[#06090e] border border-amber-500/35 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-gh-amber text-[11px]"
+                  x-text="pbSelectedAxis().drive_mode === 'MOTOR_PWM_DIR' ? '⚙ Uncoupled PWM + Fwd/Rev + Linear Scale' : '💧 Cross-Bus Fluid-Valve & Linear Scale'"></span>
+                <span class="text-[9.5px] text-gh-cyan font-bold">1 kHz @nogc</span>
+              </div>
+
+              <div>
+                <label class="lbl">Position Feedback Tag (Linear Encoder / Draw-Wire / Scale)</label>
+                <input type="text" x-model="pbSelectedAxis().pos_feedback_tag" autocomplete="off" spellcheck="false"
+                  @input="if (pbSelectedAxis().pos_feedback_tag && pbSelectedAxis().pos_feedback_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().pos_feedback_tag.trim(), 'AI'); scheduleNextTickWireRender()"
+                  placeholder="e.g. LPT0.ENC0_POS or P1AM.S3_AI1"
+                  class="inp font-bold text-gh-cyan">
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="lbl">Feedback Scale</label><input autocomplete="off" type="number" step="any" x-model.number="pbSelectedAxis().pos_feedback_scale" class="inp font-bold text-gh-cyan"></div>
+                <div><label class="lbl">Feedback Offset</label><input autocomplete="off" type="number" step="any" x-model.number="pbSelectedAxis().pos_feedback_offset" class="inp font-bold"></div>
+              </div>
+
+              <template x-if="pbSelectedAxis().drive_mode === 'MOTOR_PWM_DIR'">
+                <div class="space-y-2 pt-1 border-t border-gh-border">
+                  <div>
+                    <label class="lbl">PWM / Speed Out Tag (0..100%)</label>
+                    <input type="text" x-model="pbSelectedAxis().pwm_out_tag" autocomplete="off" spellcheck="false"
+                      @input="if (pbSelectedAxis().pwm_out_tag && pbSelectedAxis().pwm_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().pwm_out_tag.trim(), 'AO'); scheduleNextTickWireRender()"
+                      placeholder="e.g. MINI_1.PWM_0 or P1AM.S4_AO1" class="inp font-bold text-gh-amber">
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="lbl">Forward DO Tag</label>
+                      <input type="text" x-model="pbSelectedAxis().fwd_out_tag" autocomplete="off" spellcheck="false"
+                        @input="if (pbSelectedAxis().fwd_out_tag && pbSelectedAxis().fwd_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().fwd_out_tag.trim(), 'DO'); scheduleNextTickWireRender()"
+                        placeholder="e.g. P1AM.S2_DO1" class="inp font-bold text-gh-green">
+                    </div>
+                    <div>
+                      <label class="lbl">Reverse DO Tag</label>
+                      <input type="text" x-model="pbSelectedAxis().rev_out_tag" autocomplete="off" spellcheck="false"
+                        @input="if (pbSelectedAxis().rev_out_tag && pbSelectedAxis().rev_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().rev_out_tag.trim(), 'DO'); scheduleNextTickWireRender()"
+                        placeholder="e.g. P1AM.S2_DO2" class="inp font-bold text-gh-green">
+                    </div>
+                  </div>
+                  <div>
+                    <label class="lbl">Brake Release DO Tag (Optional)</label>
+                    <input type="text" x-model="pbSelectedAxis().brake_out_tag" autocomplete="off" spellcheck="false"
+                      @input="if (pbSelectedAxis().brake_out_tag && pbSelectedAxis().brake_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().brake_out_tag.trim(), 'DO'); scheduleNextTickWireRender()"
+                      placeholder="Optional brake coil release DO" class="inp font-bold text-gh-purple">
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div><label class="lbl">Min PWM %</label><input autocomplete="off" type="number" step="0.5" min="0" max="100" x-model.number="pbSelectedAxis().min_pwm_pct" class="inp font-bold text-gh-cyan"></div>
+                    <div><label class="lbl">Max PWM %</label><input autocomplete="off" type="number" step="1" min="1" max="100" x-model.number="pbSelectedAxis().max_pwm_pct" class="inp font-bold text-gh-amber"></div>
+                    <div><label class="lbl">Deadtime (ms)</label><input autocomplete="off" type="number" step="5" min="0" x-model.number="pbSelectedAxis().dir_deadtime_ms" class="inp font-bold text-gh-purple"></div>
+                  </div>
+                </div>
+              </template>
+
+              <template x-if="pbSelectedAxis().drive_mode === 'VALVE_2COIL'">
+                <div class="space-y-2">
+                  <div>
+                    <label class="lbl">Extend Solenoid DO Tag</label>
+                    <input type="text" x-model="pbSelectedAxis().extend_out_tag" autocomplete="off" spellcheck="false"
+                      @input="if (pbSelectedAxis().extend_out_tag && pbSelectedAxis().extend_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().extend_out_tag.trim(), 'DO'); scheduleNextTickWireRender()"
+                      placeholder="e.g. P1AM.S2_DO1" class="inp font-bold text-gh-green">
+                  </div>
+                  <div>
+                    <label class="lbl">Retract Solenoid DO Tag</label>
+                    <input type="text" x-model="pbSelectedAxis().retract_out_tag" autocomplete="off" spellcheck="false"
+                      @input="if (pbSelectedAxis().retract_out_tag && pbSelectedAxis().retract_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().retract_out_tag.trim(), 'DO'); scheduleNextTickWireRender()"
+                      placeholder="e.g. P1AM.S2_DO2" class="inp font-bold text-gh-green">
+                  </div>
+                  <div>
+                    <label class="lbl">Fast / High-Flow DO Tag (Drops inside Approach Window)</label>
+                    <input type="text" x-model="pbSelectedAxis().fast_out_tag" autocomplete="off" spellcheck="false"
+                      @input="if (pbSelectedAxis().fast_out_tag && pbSelectedAxis().fast_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().fast_out_tag.trim(), 'DO'); scheduleNextTickWireRender()"
+                      placeholder="Optional (e.g. P1AM.S2_DO3)" class="inp font-bold text-gh-amber">
+                  </div>
+                </div>
+              </template>
+
+              <template x-if="pbSelectedAxis().drive_mode === 'VALVE_PROP_AO'">
+                <div class="grid grid-cols-12 gap-2">
+                  <div class="col-span-8">
+                    <label class="lbl">Proportional Valve AO Tag (±100%)</label>
+                    <input type="text" x-model="pbSelectedAxis().prop_out_tag" autocomplete="off" spellcheck="false"
+                      @input="if (pbSelectedAxis().prop_out_tag && pbSelectedAxis().prop_out_tag.trim()) pbEnsurePinAvailable(pbSelectedAxis().prop_out_tag.trim(), 'AO'); scheduleNextTickWireRender()"
+                      placeholder="e.g. P1AM.S4_AO1" class="inp font-bold text-gh-purple">
+                  </div>
+                  <div class="col-span-4">
+                    <label class="lbl">Prop Kp</label>
+                    <input autocomplete="off" type="number" step="0.5" x-model.number="pbSelectedAxis().prop_kp" class="inp font-bold text-gh-amber">
+                  </div>
+                </div>
+              </template>
+
+              <div class="grid grid-cols-3 gap-2 pt-1 border-t border-gh-border">
+                <div><label class="lbl">In-Pos Band</label><input autocomplete="off" type="number" step="0.001" min="0" x-model.number="pbSelectedAxis().in_pos_band" class="inp font-bold text-gh-green"></div>
+                <div><label class="lbl">Approach Win</label><input autocomplete="off" type="number" step="0.01" min="0" x-model.number="pbSelectedAxis().approach_window" class="inp font-bold text-gh-amber"></div>
+                <div><label class="lbl">Stall (ms)</label><input autocomplete="off" type="number" step="100" min="0" x-model.number="pbSelectedAxis().stall_timeout_ms" class="inp font-bold text-gh-coral"></div>
+              </div>
+            </div>
+          </template>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-purple text-[10.5px]">⛓ Electronic Gearing (Master Follow)</span>
+              <span class="text-[9.5px] text-gh-muted" x-text="pbSelectedAxis().follow_master_axis ? 'SLAVE GEARED' : 'INDEPENDENT'"></span>
+            </div>
+            <div class="grid grid-cols-12 gap-2">
+              <div class="col-span-6">
+                <label class="lbl">Master Axis</label>
+                <select x-model="pbSelectedAxis().follow_master_axis" :disabled="!canEdit()" class="inp font-bold text-gh-purple">
+                  <option value="">— Independent —</option>
+                  <template x-for="ma in (pbAxes || []).filter(x => x.name !== pbSelectedAxis().name)" :key="'gear_m_' + ma.name">
+                    <option :value="ma.name" x-text="`AXIS.${ma.name}`"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="col-span-3">
+                <label class="lbl">Num</label>
+                <input autocomplete="off" type="number" step="any" x-model.number="pbSelectedAxis().follow_ratio_num" :disabled="!canEdit()" class="inp font-bold text-gh-amber">
+              </div>
+              <div class="col-span-3">
+                <label class="lbl">Den</label>
+                <input autocomplete="off" type="number" step="any" x-model.number="pbSelectedAxis().follow_ratio_den" :disabled="!canEdit()" class="inp font-bold text-gh-amber">
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-steel space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-cyan text-[11px]">⚙ Mechanical Ratio Calculator</span>
+              <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+                <input type="checkbox"
+                  :checked="Boolean(pbSelectedAxis().mech_calc_enabled)"
+                  @change="pbSelectedAxis().mech_calc_enabled = $event.target.checked ? 1 : 0; pbRecomputeAxisCalc(pbSelectedAxis())"
+                  :disabled="!canEdit()">
+                <span class="text-[10px] font-bold" :class="pbSelectedAxis().mech_calc_enabled ? 'text-gh-green' : 'text-gh-muted'"
+                  x-text="pbSelectedAxis().mech_calc_enabled ? 'AUTO CALC' : 'MANUAL'"></span>
+              </label>
+            </div>
+
+            <template x-if="pbSelectedAxis().mech_calc_enabled">
+              <div class="space-y-2">
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="lbl">Drive Steps / Motor Rev</label>
+                    <input autocomplete="off" type="number" step="100" min="1"
+                      x-model.number="pbSelectedAxis().drive_steps_per_rev"
+                      @input="pbRecomputeAxisCalc(pbSelectedAxis())"
+                      class="inp font-bold text-gh-amber">
+                  </div>
+                  <div>
+                    <label class="lbl" x-text="`Travel / Output Rev (${pbSelectedAxis().units})`"></label>
+                    <input autocomplete="off" type="number" step="0.001" min="0.0001"
+                      x-model.number="pbSelectedAxis().lead_per_rev"
+                      @input="pbRecomputeAxisCalc(pbSelectedAxis())"
+                      class="inp font-bold text-gh-cyan">
+                  </div>
+                </div>
+                <div>
+                  <label class="lbl">Gearbox / Pulley Ratio (Motor : Output)</label>
+                  <div class="grid grid-cols-11 gap-1.5 items-center">
+                    <input autocomplete="off" type="number" step="1" min="0.0001"
+                      x-model.number="pbSelectedAxis().gear_ratio_num"
+                      @input="pbRecomputeAxisCalc(pbSelectedAxis())"
+                      class="col-span-5 inp font-bold text-white text-center">
+                    <span class="col-span-1 text-center font-extrabold text-gh-muted">:</span>
+                    <input autocomplete="off" type="number" step="1" min="0.0001"
+                      x-model.number="pbSelectedAxis().gear_ratio_den"
+                      @input="pbRecomputeAxisCalc(pbSelectedAxis())"
+                      class="col-span-5 inp font-bold text-white text-center">
+                  </div>
+                </div>
+                <div x-show="pbCalcValidationError(pbSelectedAxis())"
+                  class="text-[10px] text-gh-coral font-bold" x-text="pbCalcValidationError(pbSelectedAxis())"></div>
+              </div>
+            </template>
+
+            <div class="pt-1 border-t border-gh-border flex items-center justify-between">
+              <span class="text-[10px] text-gh-muted font-bold" x-text="`Pulses / ${pbSelectedAxis().units || 'unit'}`"></span>
+              <input autocomplete="off" type="number" step="0.0001"
+                x-model.number="pbSelectedAxis().pulses_per_unit"
+                :readonly="Boolean(pbSelectedAxis().mech_calc_enabled)"
+                :class="pbSelectedAxis().mech_calc_enabled ? 'opacity-85 cursor-not-allowed text-gh-green' : 'text-gh-cyan'"
+                class="w-40 bg-[#0b1017] border border-gh-border rounded px-2 py-1 text-right font-extrabold text-xs">
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-cyan text-[11px]">⚡ Limit &amp; Home Switch Bindings</span>
+              <span class="text-[9.5px] text-gh-muted">Flick physical switch to bind</span>
+            </div>
+
+            <template x-for="sw in [
+              { key: 'home',    lbl: 'Home Switch',  tagF: 'pin_home_tag',    invF: 'pin_home_invert' },
+              { key: 'lim_neg', lbl: 'Limit − (Min)',tagF: 'pin_lim_neg_tag', invF: 'pin_lim_neg_invert' },
+              { key: 'lim_pos', lbl: 'Limit + (Max)',tagF: 'pin_lim_pos_tag', invF: 'pin_lim_pos_invert' },
+              { key: 'estop',   lbl: 'Axis E-Stop',  tagF: 'pin_estop_tag',   invF: 'pin_estop_invert' }
+            ]" :key="'insp_sw_' + sw.key">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-bold text-gh-text" x-text="sw.lbl"></span>
+                  <div class="flex items-center space-x-1.5">
+                    <button type="button"
+                      @click="pbSelectedAxis()[sw.invF] = pbSelectedAxis()[sw.invF] ? 0 : 1; scheduleRenderWires()"
+                      :class="pbSelectedAxis()[sw.invF] ? 'bg-amber-500/15 border-amber-500/50 text-gh-amber' : 'bg-gh-inset border-gh-border text-gh-cyan'"
+                      class="px-1.5 py-0.5 rounded border text-[9px] font-extrabold"
+                      x-text="pbSelectedAxis()[sw.invF] ? '○ NC (Active-Low)' : '● NO (Active-High)'"></button>
+
+                    <button type="button"
+                      @click="togglePatchbayFlickListen(pbSelectedAxis().name, sw.key)"
+                      :class="pbIsListening(pbSelectedAxis().name, sw.key)
+                        ? 'bg-emerald-500 text-black border-emerald-300 animate-pulse'
+                        : 'bg-[#0d1420] border-gh-steel hover:border-gh-cyan text-gh-cyan'"
+                      class="px-2 py-0.5 rounded border text-[9.5px] font-extrabold transition"
+                      x-text="pbIsListening(pbSelectedAxis().name, sw.key) ? `Press switch... (${pbListenSecondsLeft}s)` : 'Listen'"></button>
+                  </div>
+                </div>
+                <input type="text" x-model="pbSelectedAxis()[sw.tagF]" autocomplete="off" spellcheck="false"
+                  @input="if (pbSelectedAxis()[sw.tagF] && pbSelectedAxis()[sw.tagF].trim()) pbEnsurePinAvailable(pbSelectedAxis()[sw.tagF].trim()); scheduleNextTickWireRender()"
+                  placeholder="e.g. P1AM_RACK_1.S1_DI1 or DI.DI_0"
+                  class="inp py-1 text-[10.5px] font-bold text-gh-cyan">
+              </div>
+            </template>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2.5">
+            <div class="font-extrabold text-gh-amber text-[11px]">Envelope, Velocity &amp; Backlash Pull-In</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="lbl">Soft Min</label><input autocomplete="off" type="number" step="0.1" x-model.number="pbSelectedAxis().soft_min" class="inp font-bold"></div>
+              <div><label class="lbl">Soft Max</label><input autocomplete="off" type="number" step="0.1" x-model.number="pbSelectedAxis().soft_max" class="inp font-bold"></div>
+              <div><label class="lbl">Cruise Vel</label><input autocomplete="off" type="number" step="0.1" x-model.number="pbSelectedAxis().default_vel" class="inp font-bold text-gh-green"></div>
+              <div><label class="lbl">Max Vel</label><input autocomplete="off" type="number" step="0.1" x-model.number="pbSelectedAxis().max_vel" class="inp font-bold text-gh-amber"></div>
+              <div><label class="lbl">Default Accel</label><input autocomplete="off" type="number" step="1" x-model.number="pbSelectedAxis().default_accel" class="inp font-bold"></div>
+              <div><label class="lbl">Default Decel</label><input autocomplete="off" type="number" step="1" x-model.number="pbSelectedAxis().default_decel" class="inp font-bold"></div>
+              <div>
+                <label class="lbl">Backlash Pull-In Dir</label>
+                <select x-model.number="pbSelectedAxis().pull_in_dir" class="inp font-bold">
+                  <option :value="0">0 (Disabled)</option>
+                  <option :value="-1">-1 (Approach from +)</option>
+                  <option :value="1">+1 (Approach from −)</option>
+                </select>
+              </div>
+              <div><label class="lbl">Pull-In Dist</label><input autocomplete="off" type="number" step="0.01" x-model.number="pbSelectedAxis().pull_in_dist" class="inp font-bold"></div>
+            </div>
+
+            <div class="pt-2 border-t border-gh-border space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="inline-flex items-center space-x-2 cursor-pointer">
+                  <input type="checkbox" :checked="Boolean(pbSelectedAxis().require_homing)"
+                    @change="pbSelectedAxis().require_homing = $event.target.checked ? 1 : 0">
+                  <span class="text-[10.5px] font-bold text-gh-purple">Require Homing Before Chase</span>
+                </label>
+                <select x-model.number="pbSelectedAxis().home_dir" class="bg-[#0b1017] border border-gh-border rounded px-2 py-0.5 text-[10px] font-bold">
+                  <option :value="-1">Seek −</option>
+                  <option :value="1">Seek +</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div><label class="lbl">Search Vel</label><input autocomplete="off" type="number" step="0.05" x-model.number="pbSelectedAxis().home_search_vel" class="inp"></div>
+                <div><label class="lbl">Latch Vel</label><input autocomplete="off" type="number" step="0.02" x-model.number="pbSelectedAxis().home_latch_vel" class="inp"></div>
+                <div><label class="lbl">Home Offset</label><input autocomplete="off" type="number" step="0.05" x-model.number="pbSelectedAxis().home_offset" class="inp"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold uppercase text-gh-cyan">Dlang Function Block Cheat-Sheet</span>
+              <button type="button" @click="pbCopyAxisSnippet(pbSelectedAxis())"
+                class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[9.5px] font-bold">Copy Code</button>
+            </div>
+            <pre class="p-2 rounded-lg bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan overflow-x-auto select-text leading-relaxed"
+              x-text="pbAxisDlangSnippet(pbSelectedAxis())"></pre>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <button id="btn-patchbay-stamp-hmi" type="button" @click="stampPatchbayAxisHmiCard(pbSelectedAxis().name)"
+              class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] shadow transition">
+              ⊞ Add Axis Card to HMI
+            </button>
+            <button type="button" @click="pbDeleteAxisNode(pbSelectedAxis().name)"
+              class="py-2 px-3 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-[11px] transition">
+              Delete
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <!-- (II-B) LOGICAL EQUIPMENT BUNDLE INSPECTOR (`CYLINDER`, `PRIMEMOVER`, `LOOP`) -->
+      <template x-if="pbInspectorKind === 'equipment_bundle' && pbSelectedBundle()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+          <div class="p-2.5 rounded-xl border flex items-center space-x-2 text-[10.5px] font-extrabold leading-snug"
+            :class="pbBundleDiagnostic(pbSelectedBundle()).barCls">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="pbBundleDiagnostic(pbSelectedBundle()).dotCls"></span>
+            <span x-text="pbBundleDiagnostic(pbSelectedBundle()).text"></span>
+          </div>
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-7">
+              <label class="lbl">Bundle Name (<code class="text-gh-green">g.bundles.&lt;Name&gt;</code>)</label>
+              <input type="text" x-model="pbBundleNameDraft" autocomplete="off" spellcheck="false"
+                @blur="pbCommitBundleRename()" @keydown.enter.prevent="pbCommitBundleRename()"
+                :disabled="!canEdit()"
+                class="inp font-extrabold text-gh-green">
+            </div>
+            <div class="col-span-5">
+              <label class="lbl">Bundle Kind</label>
+              <select x-model="pbSelectedBundle().bundle_kind"
+                @change="pbOnBundleKindChanged(pbSelectedBundle())"
+                :disabled="!canEdit()"
+                class="inp font-bold text-gh-amber">
+                <option value="CYLINDER">Cylinder</option>
+                <option value="PRIMEMOVER">PrimeMover</option>
+                <option value="LOOP">Process Loop</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-8">
+              <label class="lbl">Sub-Mode</label>
+              <select x-model="pbSelectedBundle().sub_mode"
+                @change="pbOnBundleSubModeChanged(pbSelectedBundle())"
+                :disabled="!canEdit()"
+                class="inp font-bold text-gh-cyan">
+                <template x-for="opt in pbBundleSubModeOptions(pbSelectedBundle().bundle_kind)" :key="'eb_sub_' + opt.value">
+                  <option :value="opt.value" x-text="opt.label"></option>
+                </template>
+              </select>
+            </div>
+            <div class="col-span-4 flex items-end">
+              <label class="w-full h-[34px] px-2.5 rounded-lg bg-[#06090e] border border-gh-border flex items-center space-x-2 cursor-pointer">
+                <input type="checkbox" :checked="Boolean(pbSelectedBundle().enabled)"
+                  @change="pbSelectedBundle().enabled = $event.target.checked ? 1 : 0" :disabled="!canEdit()">
+                <span class="text-[10.5px] font-bold text-gh-green">Enabled</span>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label class="lbl">Owner Function Block (Compile-Time Single-Writer Gate)</label>
+            <select x-model="pbSelectedBundle().owner_block" :disabled="!canEdit()" class="inp font-bold text-gh-green">
+              <template x-for="ob in pbOwnerBlockOptions()" :key="'eb_own_' + ob.value">
+                <option :value="ob.value" x-text="ob.label"></option>
+              </template>
+            </select>
+          </div>
+
+          <!-- Cross-Bus Pin Wiring & Invert Controls -->
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-cyan text-[11px]">⚡ Cross-Bus Pin Bindings</span>
+              <span class="text-[9.5px] text-gh-muted">Drag wire or type GVL tag</span>
+            </div>
+
+            <template x-for="pd in pbBundlePinDefs(pbSelectedBundle())" :key="'insp_eb_p_' + pd.key">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center space-x-1.5">
+                    <span class="text-[8.5px] px-1 rounded border font-extrabold"
+                      :class="pd.isOutput ? 'border-emerald-500/40 text-gh-green' : 'border-cyan-500/40 text-gh-cyan'"
+                      x-text="pd.badge"></span>
+                    <span class="text-[10px] font-bold text-gh-text" x-text="pd.label"></span>
+                  </div>
+                  <div class="flex items-center space-x-1.5">
+                    <template x-if="pd.allowInvert">
+                      <button type="button"
+                        @click="pbToggleBundlePinInvert(pbSelectedBundle().bundle_name, pd.key)"
+                        :class="pbBundlePinInverted(pbSelectedBundle(), pd.key) ? 'bg-amber-500/15 border-amber-500/50 text-gh-amber' : 'bg-gh-inset border-gh-border text-gh-cyan'"
+                        class="px-1.5 py-0.5 rounded border text-[9px] font-extrabold"
+                        x-text="pbBundlePinInverted(pbSelectedBundle(), pd.key) ? '○ Invert (Active-Low)' : '● Normal (Active-High)'"></button>
+                    </template>
+                    <template x-if="!pd.isOutput && pd.badge === 'DI'">
+                      <button type="button"
+                        @click="togglePatchbayBundleFlickListen(pbSelectedBundle().bundle_name, pd.key)"
+                        :class="pbIsBundleListening(pbSelectedBundle().bundle_name, pd.key)
+                          ? 'bg-emerald-500 text-black border-emerald-300 animate-pulse'
+                          : 'bg-[#0d1420] border-gh-steel hover:border-gh-cyan text-gh-cyan'"
+                        class="px-2 py-0.5 rounded border text-[9.5px] font-extrabold transition"
+                        x-text="pbIsBundleListening(pbSelectedBundle().bundle_name, pd.key) ? `Flick... (${pbListenSecondsLeft}s)` : 'Listen'"></button>
+                    </template>
+                  </div>
+                </div>
+                <input type="text"
+                  :value="pbBundlePinTag(pbSelectedBundle(), pd.key)"
+                  @input="pbSetBundlePinTag(pbSelectedBundle(), pd.key, $event.target.value, pd.badge)"
+                  autocomplete="off" spellcheck="false"
+                  :placeholder="pd.placeholder"
+                  class="inp py-1 text-[10.5px] font-bold text-gh-cyan">
+              </div>
+            </template>
+          </div>
+
+          <!-- CYLINDER Supervision Parameters -->
+          <template x-if="pbSelectedBundle().bundle_kind === 'CYLINDER'">
+            <div class="p-3 rounded-xl bg-[#06090e] border border-teal-500/30 space-y-2.5">
+              <div class="font-extrabold text-teal-300 text-[11px]">Cylinder Stroke, Action Alias &amp; Fail-Safe Supervision</div>
+              <div class="grid grid-cols-12 gap-2 pb-2 border-b border-gh-border">
+                <div class="col-span-7">
+                  <label class="lbl">Physical Action Alias (<code class="text-gh-cyan">sdk_codegen</code>)</label>
+                  <select x-model="pbSelectedBundle().params.alias_pair" class="inp font-bold text-teal-300">
+                    <option value="NONE">NONE (.extend / .retract only)</option>
+                    <option value="OPEN_CLOSE">OPEN_CLOSE (.open / .close)</option>
+                    <option value="LOCK_UNLOCK">LOCK_UNLOCK (.lock / .unlock)</option>
+                    <option value="CLAMP_UNCLAMP">CLAMP_UNCLAMP (.clamp / .unclamp)</option>
+                  </select>
+                </div>
+                <div class="col-span-5 flex items-end">
+                  <label class="w-full h-[34px] px-2 rounded-lg bg-[#0b1017] border border-gh-border flex items-center space-x-1.5 cursor-pointer"
+                    title="When checked, primary action (.open/.lock/.clamp) energizes Extend; when unchecked, primary action energizes Retract.">
+                    <input type="checkbox" :checked="pbSelectedBundle().params.extend_is_primary !== false"
+                      @change="pbSelectedBundle().params.extend_is_primary = $event.target.checked">
+                    <span class="text-[9.5px] font-bold text-gh-cyan">Extend = Primary</span>
+                  </label>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="lbl">Stroke Timeout (ms)</label><input autocomplete="off" type="number" step="100" min="50" x-model.number="pbSelectedBundle().params.stroke_timeout_ms" class="inp font-bold text-gh-amber"></div>
+                <div><label class="lbl">Unwired Dwell (ms)</label><input autocomplete="off" type="number" step="25" min="10" x-model.number="pbSelectedBundle().params.confirm_dwell_ms" class="inp font-bold"></div>
+                <div>
+                  <label class="lbl">Fault Safe State</label>
+                  <select x-model="pbSelectedBundle().params.safe_state" class="inp font-bold text-gh-coral">
+                    <option value="RETRACT">RETRACT (Drive Retract)</option>
+                    <option value="RELEASE">RELEASE (Drop Both Coils)</option>
+                    <option value="HOLD">HOLD (Freeze Last Coil)</option>
+                  </select>
+                </div>
+                <div><label class="lbl">SIM Stroke (ms)</label><input autocomplete="off" type="number" step="25" min="25" x-model.number="pbSelectedBundle().params.sim_stroke_ms" class="inp font-bold text-gh-cyan"></div>
+              </div>
+              <div x-show="pbSelectedBundle().sub_mode === 'DOUBLE_SOLENOID'" class="grid grid-cols-2 gap-2 pt-1 border-t border-gh-border">
+                <label class="flex items-center space-x-2 cursor-pointer pt-3">
+                  <input type="checkbox" :checked="Boolean(pbSelectedBundle().params.hold_coil)"
+                    @change="pbSelectedBundle().params.hold_coil = $event.target.checked">
+                  <span class="text-[10.5px] font-bold text-teal-300">Hold Coil Energized</span>
+                </label>
+                <div x-show="!pbSelectedBundle().params.hold_coil">
+                  <label class="lbl">Detent Pulse (ms)</label>
+                  <input autocomplete="off" type="number" step="25" min="20" x-model.number="pbSelectedBundle().params.pulse_ms" class="inp font-bold text-gh-amber">
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- PRIMEMOVER Supervision Parameters -->
+          <template x-if="pbSelectedBundle().bundle_kind === 'PRIMEMOVER'">
+            <div class="p-3 rounded-xl bg-[#06090e] border border-amber-500/35 space-y-2.5">
+              <div class="font-extrabold text-gh-amber text-[11px]" x-text="pbSelectedBundle().sub_mode === 'IC_ENGINE' ? 'IC Engine Starter, Oil & RPM Supervision (e.g. iGX800)' : 'VFD Motor Ramp & Ready Supervision'"></div>
+              <div class="grid grid-cols-2 gap-2">
+                <template x-if="pbSelectedBundle().sub_mode === 'IC_ENGINE'">
+                  <div><label class="lbl">Crank Cutout RPM</label><input autocomplete="off" type="number" step="25" min="100" x-model.number="pbSelectedBundle().params.crank_disengage_rpm" class="inp font-bold text-gh-coral"></div>
+                </template>
+                <template x-if="pbSelectedBundle().sub_mode === 'IC_ENGINE'">
+                  <div><label class="lbl">Max Crank (ms)</label><input autocomplete="off" type="number" step="100" min="500" x-model.number="pbSelectedBundle().params.max_crank_ms" class="inp font-bold text-gh-amber"></div>
+                </template>
+                <div><label class="lbl">EFI Pre-Start (ms)</label><input autocomplete="off" type="number" step="50" min="0" x-model.number="pbSelectedBundle().params.pre_start_ms" class="inp font-bold"></div>
+                <div><label class="lbl">Warmup Hold (ms)</label><input autocomplete="off" type="number" step="100" min="0" x-model.number="pbSelectedBundle().params.warmup_ms" class="inp font-bold"></div>
+                <div><label class="lbl">Idle RPM</label><input autocomplete="off" type="number" step="50" min="0" x-model.number="pbSelectedBundle().params.idle_rpm" class="inp font-bold text-gh-cyan"></div>
+                <div><label class="lbl">Max RPM</label><input autocomplete="off" type="number" step="50" min="100" x-model.number="pbSelectedBundle().params.max_rpm" class="inp font-bold text-gh-green"></div>
+                <div><label class="lbl">Oil Grace (ms)</label><input autocomplete="off" type="number" step="100" min="0" x-model.number="pbSelectedBundle().params.oil_grace_ms" class="inp font-bold text-gh-amber"></div>
+                <div><label class="lbl">Max Temp Trip</label><input autocomplete="off" type="number" step="1" x-model.number="pbSelectedBundle().params.max_temp" class="inp font-bold text-gh-coral"></div>
+                <div><label class="lbl">At-Speed Tol (RPM)</label><input autocomplete="off" type="number" step="5" min="1" x-model.number="pbSelectedBundle().params.rpm_band_tol" class="inp font-bold"></div>
+                <div><label class="lbl">RPM Slew / sec</label><input autocomplete="off" type="number" step="100" min="0" x-model.number="pbSelectedBundle().params.slew_rpm_per_sec" class="inp font-bold"></div>
+                <div><label class="lbl">Cooldown Idle (ms)</label><input autocomplete="off" type="number" step="250" min="0" x-model.number="pbSelectedBundle().params.cooldown_ms" class="inp font-bold"></div>
+                <div><label class="lbl">Min Running RPM</label><input autocomplete="off" type="number" step="50" min="0" x-model.number="pbSelectedBundle().params.min_rpm" class="inp font-bold"></div>
+              </div>
+            </div>
+          </template>
+
+          <!-- LOOP Supervision Parameters -->
+          <template x-if="pbSelectedBundle().bundle_kind === 'LOOP'">
+            <div class="p-3 rounded-xl bg-[#06090e] border border-purple-500/35 space-y-2.5">
+              <div class="font-extrabold text-gh-purple text-[11px]">Anti-Windup PID &amp; Broken-Sensor Guard</div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <div><label class="lbl">Default SP</label><input autocomplete="off" type="number" step="any" x-model.number="pbSelectedBundle().params.default_setpoint" class="inp font-bold text-gh-green"></div>
+                <div><label class="lbl">Kp</label><input autocomplete="off" type="number" step="0.1" min="0" x-model.number="pbSelectedBundle().params.default_kp" class="inp font-bold text-gh-cyan"></div>
+                <div><label class="lbl">Ki (1/s)</label><input autocomplete="off" type="number" step="0.05" min="0" x-model.number="pbSelectedBundle().params.default_ki" class="inp font-bold text-gh-cyan"></div>
+                <div><label class="lbl">Kd (s)</label><input autocomplete="off" type="number" step="0.05" min="0" x-model.number="pbSelectedBundle().params.default_kd" class="inp font-bold text-gh-cyan"></div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><label class="lbl">PID Sample (ms)</label><input autocomplete="off" type="number" step="10" min="10" max="1000" x-model.number="pbSelectedBundle().params.sample_ms" class="inp font-bold"></div>
+                <div x-show="pbSelectedBundle().sub_mode === 'SSR_PWM_DO'"><label class="lbl">SSR Window (ms)</label><input autocomplete="off" type="number" step="50" min="50" x-model.number="pbSelectedBundle().params.pwm_period_ms" class="inp font-bold text-gh-purple"></div>
+                <div><label class="lbl">In-Band Tol (±)</label><input autocomplete="off" type="number" step="0.1" min="0" x-model.number="pbSelectedBundle().params.band_tol" class="inp font-bold text-gh-green"></div>
+                <div><label class="lbl">High-Limit Trip</label><input autocomplete="off" type="number" step="1" x-model.number="pbSelectedBundle().params.high_limit_trip" class="inp font-bold text-gh-coral"></div>
+                <div><label class="lbl">Sensor Min Fault</label><input autocomplete="off" type="number" step="1" x-model.number="pbSelectedBundle().params.sensor_min_fault" class="inp font-bold text-gh-amber"></div>
+                <div><label class="lbl">Sensor Max Fault</label><input autocomplete="off" type="number" step="1" x-model.number="pbSelectedBundle().params.sensor_max_fault" class="inp font-bold text-gh-amber"></div>
+              </div>
+              <label class="flex items-center space-x-2 cursor-pointer pt-1">
+                <input type="checkbox" :checked="Boolean(pbSelectedBundle().params.reverse_acting)"
+                  @change="pbSelectedBundle().params.reverse_acting = $event.target.checked">
+                <span class="text-[10.5px] font-bold text-gh-purple">Reverse-Acting (Cooling / Pressure Relief)</span>
+              </label>
+            </div>
+          </template>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold uppercase text-gh-cyan">Dlang <code class="text-gh-green">g.bundles.*</code> SDK Snippet</span>
+              <button type="button" @click="pbCopyBundleSnippet(pbSelectedBundle())"
+                class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[9.5px] font-bold">Copy Code</button>
+            </div>
+            <pre class="p-2 rounded-lg bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan overflow-x-auto select-text leading-relaxed"
+              x-text="pbBundleDlangSnippet(pbSelectedBundle())"></pre>
+          </div>
+
+          <button type="button" @click="pbDeleteEquipmentBundleNode(pbSelectedBundle().bundle_name)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Delete Equipment Bundle
+          </button>
+        </div>
+      </template>
+
+      <!-- (III) MECHLINK RACK (P1AM-100/200) INSPECTOR -->
+      <template x-if="pbInspectorKind === 'mechlink_rack' && pbSelectedMechLink()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-teal-500/35 space-y-1">
+            <div class="font-extrabold text-teal-300 text-xs" x-text="pbSelectedMechLink().title || 'MechLink Smart Edge Rack'"></div>
+            <div class="text-[10px] text-gh-muted" x-text="pbSelectedMechLink().uid_hex ? `UID ${pbSelectedMechLink().uid_hex} · ${pbSelectedMechLink().watchdog_state || 'LIVE'}` : 'Staged Rack Blueprint (Stage & Deploy to create GVL tags)'"></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="lbl">Rack Family / Alias</label>
+              <input type="text" x-model="pbSelectedMechLink().alias_name" autocomplete="off" spellcheck="false"
+                :disabled="Boolean(pbSelectedMechLink().adopted) || !canEdit()"
+                class="inp font-bold text-teal-300 uppercase">
+            </div>
+            <div>
+              <label class="lbl">Controller Model</label>
+              <select x-model="pbSelectedMechLink().node_model" :disabled="Boolean(pbSelectedMechLink().adopted) || !canEdit()" class="inp font-bold text-gh-cyan">
+                <option value="P1AM-200">P1AM-200</option>
+                <option value="P1AM-100">P1AM-100</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="lbl">Dedicated I/O NIC</label>
+              <select x-model="pbSelectedMechLink().io_ifname" :disabled="!canEdit()" class="inp font-bold text-gh-amber">
+                <option value="auto">auto</option>
+                <template x-for="hp in pbHostPorts.filter(p => p.port_type === 'ETHERNET_NIC')" :key="'ml_hp_' + hp.port_id">
+                  <option :value="hp.port_id" x-text="hp.port_id"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Rack IPv4</label>
+              <input type="text" x-model="pbSelectedMechLink().endpoint" autocomplete="off" spellcheck="false" :disabled="!canEdit()" class="inp font-bold text-gh-cyan">
+            </div>
+          </div>
+
+          <template x-if="pbSelectedMechLink().uid_hex && !pbSelectedMechLink().adopted">
+            <div class="p-3 rounded-xl bg-teal-500/10 border border-teal-500/40 space-y-2">
+              <div class="text-[10.5px] font-bold text-teal-300">Discovered Live Rack Ready to Adopt</div>
+              <div class="flex space-x-2">
+                <input type="text" x-model="pbAdoptAliasDraft" autocomplete="off" spellcheck="false" placeholder="p1am_rack_1" class="inp font-bold text-white flex-1">
+                <button type="button" @click="pbAdoptMechLinkFromInspector(pbSelectedMechLink())"
+                  class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-extrabold text-[11px]">Adopt Rack</button>
+              </div>
+            </div>
+          </template>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase text-teal-300">Exposed Backplane Pins (<span x-text="(pbSelectedMechLink().pins || []).length"></span>)</div>
+            <div class="max-h-48 overflow-y-auto divide-y divide-gh-border/50 text-[10px]">
+              <template x-for="p in (pbSelectedMechLink().pins || [])" :key="'ml_insp_p_' + p.tag">
+                <div class="py-1.5 flex items-center justify-between">
+                  <span class="font-bold text-gh-text" x-text="`${p.io_type} · ${p.label || p.short_name}`"></span>
+                  <code class="text-gh-cyan" x-text="p.tag"></code>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <button type="button" @click="pbDeleteNodeById(pbSelectedMechLink().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Delete Rack Card from Patchbay
+          </button>
+        </div>
+      </template>
+
+      <!-- (IV) MECH-MINI INSPECTOR -->
+      <template x-if="pbInspectorKind === 'mech_mini' && pbSelectedMechMini()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-sky-500/35 space-y-1">
+            <div class="font-extrabold text-sky-300 text-xs" x-text="pbSelectedMechMini().title || 'Mech-Mini Field Node'"></div>
+            <div class="text-[10px] text-gh-muted" x-text="pbSelectedMechMini().board_name || 'Stateless Local I/O MCU'"></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="lbl">Node Alias</label>
+              <input type="text" x-model="pbSelectedMechMini().alias_name" autocomplete="off" spellcheck="false" :disabled="Boolean(pbSelectedMechMini().adopted) || !canEdit()" class="inp font-bold text-sky-300 uppercase">
+            </div>
+            <div>
+              <label class="lbl">Endpoint (IP or /dev/ttyACM*)</label>
+              <input type="text" x-model="pbSelectedMechMini().endpoint" autocomplete="off" spellcheck="false" :disabled="!canEdit()" class="inp font-bold text-gh-cyan">
+            </div>
+          </div>
+
+          <template x-if="pbSelectedMechMini().uid_hex && !pbSelectedMechMini().adopted">
+            <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/40 space-y-2">
+              <div class="text-[10.5px] font-bold text-sky-300">Discovered Mech-Mini Ready to Adopt</div>
+              <div class="flex space-x-2">
+                <input type="text" x-model="pbAdoptAliasDraft" autocomplete="off" spellcheck="false" placeholder="mini_1" class="inp font-bold text-white flex-1">
+                <button type="button" @click="pbAdoptMechMiniFromInspector(pbSelectedMechMini())"
+                  class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-[11px]">Adopt Node</button>
+              </div>
+            </div>
+          </template>
+
+          <button type="button" @click="pbDeleteNodeById(pbSelectedMechMini().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Delete Mech-Mini Card from Patchbay
+          </button>
+        </div>
+      </template>
+
+      <!-- (V) ONBOARD DIGITAL I/O INSPECTOR -->
+      <template x-if="pbInspectorKind === 'local_io' && pbSelectedLocalIo()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-cyan-500/35 space-y-1">
+            <div class="font-extrabold text-gh-cyan text-xs" x-text="pbSelectedLocalIo().title"></div>
+            <div class="text-[10px] text-gh-muted">Any pin wired onto an Axis Supervisor switch automatically mirrors its physical HAL channel into <code class="text-gh-cyan">/dev/shm/mech_gvl</code> on Deploy.</div>
+          </div>
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border max-h-72 overflow-y-auto divide-y divide-gh-border/50 text-[10.5px]">
+            <template x-for="p in (pbSelectedLocalIo().pins || [])" :key="'loc_insp_' + p.tag">
+              <div class="py-1.5 flex items-center justify-between">
+                <span class="font-bold text-gh-text" x-text="`${p.io_type} · ${p.label}`"></span>
+                <code class="text-gh-cyan" x-text="p.tag"></code>
+              </div>
+            </template>
+          </div>
+          <button type="button" @click="pbDeleteNodeById(pbSelectedLocalIo().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Remove Card from Canvas
+          </button>
+        </div>
+      </template>
+
+      <!-- (VI) MODBUS / PORT-BOUND FIELDBUS DEVICE INSPECTOR -->
+      <template x-if="pbInspectorKind === 'remote_ip' && pbSelectedRemote()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div>
+            <label class="lbl">Device / Tag Family Name</label>
+            <input type="text" x-model="pbSelectedRemote().name" @input="pbRefreshRemotePinTags(pbSelectedRemote())"
+              autocomplete="off" spellcheck="false"
+              class="inp font-bold text-gh-purple uppercase">
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="lbl">Host Port Binding</label>
+              <select x-model="pbSelectedRemote().port_binding" class="inp font-bold text-gh-cyan">
+                <option value="IP:Port">TCP/UDP (IP:Port)</option>
+                <template x-for="hp in pbHostPorts" :key="'rem_hp_' + hp.port_id">
+                  <option :value="hp.port_id" x-text="`${hp.port_id} (${hp.port_type})`"></option>
+                </template>
+              </select>
+            </div>
+            <div>
+              <label class="lbl">Protocol</label>
+              <select x-model="pbSelectedRemote().protocol" class="inp font-bold text-gh-purple">
+                <option value="MODBUS_TCP">Modbus TCP</option>
+                <option value="MODBUS_RTU">Modbus RTU (RS-485)</option>
+                <option value="ETHERCAT">EtherCAT</option>
+                <option value="MECHLINK">MechLink</option>
+                <option value="MECH_MINI">Mech-Mini</option>
+                <option value="SOCKETCAN">SocketCAN</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2" x-show="!pbSelectedRemote().port_binding || pbSelectedRemote().port_binding === 'IP:Port' || !pbSelectedRemote().port_binding.startsWith('/dev/')">
+            <div class="col-span-2">
+              <label class="lbl">IPv4 / Hostname</label>
+              <input type="text" x-model="pbSelectedRemote().ip" autocomplete="off" spellcheck="false" class="inp font-bold text-gh-cyan">
+            </div>
+            <div>
+              <label class="lbl">Port / ID</label>
+              <input autocomplete="off" type="number" x-model.number="pbSelectedRemote().port" class="inp font-bold">
+            </div>
+          </div>
+
+          <!-- Named Coil / Register Pin Builder -->
+          <div class="p-3 rounded-xl bg-[#06090e] border border-purple-500/35 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10.5px] font-extrabold text-gh-purple uppercase">Wireable Device Pins</span>
+              <span class="text-[9.5px] text-gh-muted" x-text="`${(pbSelectedRemote().pins || []).length} Pin(s)`"></span>
+            </div>
+
+            <div class="grid grid-cols-12 gap-1.5 items-end">
+              <div class="col-span-5">
+                <label class="lbl">Pin Name</label>
+                <input type="text" x-model="pbNewPinDraft.name" autocomplete="off" spellcheck="false" placeholder="HOME_SW" class="inp py-1 px-2 text-[10.5px] font-bold uppercase">
+              </div>
+              <div class="col-span-3">
+                <label class="lbl">Type</label>
+                <select x-model="pbNewPinDraft.io_type" class="inp py-1 px-1.5 text-[10.5px] font-bold text-gh-cyan">
+                  <option value="DI">DI</option>
+                  <option value="DO">DO</option>
+                  <option value="AI">AI</option>
+                  <option value="AO">AO</option>
+                </select>
+              </div>
+              <div class="col-span-2">
+                <label class="lbl">Reg</label>
+                <input type="text" x-model="pbNewPinDraft.addr" autocomplete="off" spellcheck="false" placeholder="0" class="inp py-1 px-1.5 text-[10.5px] font-bold">
+              </div>
+              <div class="col-span-2">
+                <button type="button" @click="pbAddPinToRemoteNode(pbSelectedRemote())"
+                  class="w-full py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-[10.5px]">+</button>
+              </div>
+            </div>
+
+            <div class="max-h-44 overflow-y-auto divide-y divide-gh-border/60">
+              <template x-for="p in (pbSelectedRemote().pins || [])" :key="'rem_pin_' + p.tag">
+                <div class="py-1.5 flex items-center justify-between gap-2 text-[10px]">
+                  <div class="min-w-0">
+                    <span class="px-1 py-0.2 rounded bg-purple-500/15 text-gh-purple font-extrabold mr-1" x-text="p.io_type"></span>
+                    <span class="font-bold text-white" x-text="p.label || p.name"></span>
+                    <code class="text-gh-cyan ml-1.5" x-text="p.tag"></code>
+                  </div>
+                  <button type="button" @click="pbRemovePinFromRemoteNode(pbSelectedRemote(), p.tag)"
+                    class="text-gh-muted hover:text-gh-coral font-extrabold px-1">×</button>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div>
+            <label class="lbl">Notes / Register Map</label>
+            <textarea rows="2" x-model="pbSelectedRemote().notes" class="inp"></textarea>
+          </div>
+
+          <button type="button" @click="pbDeleteRemoteNode(pbSelectedRemote().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Delete Device Node
+          </button>
+        </div>
+      </template>
+
+      <!-- (VII) PARALLEL PORT (`ppdev` + 1 kHz MPG) INSPECTOR -->
+      <template x-if="pbInspectorKind === 'parport_card' && pbSelectedParport()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-indigo-500/35 space-y-1">
+            <div class="font-extrabold text-indigo-300 text-xs" x-text="pbSelectedParport().title"></div>
+            <div class="text-[10px] text-gh-muted">Non-root <code class="text-gh-cyan">ppdev</code> ioctl driver with automatic Pin 11 (Busy) &amp; Pins 1,14,17 silicon inversion compensation.</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="lbl">Tag Prefix</label>
+              <input type="text" x-model="pbSelectedParport().meta.tag_prefix" @input="pbRebuildParportPins(pbSelectedParport())"
+                autocomplete="off" spellcheck="false" class="inp font-bold text-indigo-300 uppercase">
+            </div>
+            <div>
+              <label class="lbl">Device Path</label>
+              <input type="text" x-model="pbSelectedParport().meta.dev_path" @input="pbRebuildParportPins(pbSelectedParport())"
+                autocomplete="off" spellcheck="false" class="inp font-bold text-gh-cyan">
+            </div>
+          </div>
+
+          <div>
+            <label class="lbl">IEEE 1284 Direction Mode</label>
+            <select x-model="pbSelectedParport().meta.port_mode" @change="pbRebuildParportPins(pbSelectedParport())" class="inp font-bold text-gh-amber">
+              <option value="SPP_OUT">SPP_OUT — 12 Digital Outputs + 5 Digital Inputs</option>
+              <option value="PS2_BYTE_IN">PS2_BYTE_IN — 13 Digital Inputs + 4 Digital Outputs (MPG/Scale)</option>
+              <option value="EPP_BIDIR">EPP_BIDIR — 8 Inputs + 8 Outputs</option>
+            </select>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-gh-cyan text-[11px]">1 kHz MPG / Quadrature Decoder (ENC0)</span>
+              <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+                <input type="checkbox" :checked="Boolean(pbSelectedParport().meta.enc0 && pbSelectedParport().meta.enc0.enabled)"
+                  @change="pbSelectedParport().meta.enc0.enabled = $event.target.checked; pbRebuildParportPins(pbSelectedParport())">
+                <span class="text-[10px] font-bold text-gh-green">Enabled</span>
+              </label>
+            </div>
+            <template x-if="pbSelectedParport().meta.enc0 && pbSelectedParport().meta.enc0.enabled">
+              <div class="grid grid-cols-4 gap-2">
+                <div><label class="lbl">A DI#</label><input autocomplete="off" type="number" min="0" max="12" x-model.number="pbSelectedParport().meta.enc0.pin_a_di" class="inp font-bold"></div>
+                <div><label class="lbl">B DI#</label><input autocomplete="off" type="number" min="0" max="12" x-model.number="pbSelectedParport().meta.enc0.pin_b_di" class="inp font-bold"></div>
+                <div><label class="lbl">Z DI#</label><input autocomplete="off" type="number" min="-1" max="12" x-model.number="pbSelectedParport().meta.enc0.pin_z_di" class="inp font-bold"></div>
+                <div><label class="lbl">Scale</label><input autocomplete="off" type="number" step="any" x-model.number="pbSelectedParport().meta.enc0.scale_per_count" class="inp font-bold text-gh-cyan"></div>
+              </div>
+            </template>
+          </div>
+
+          <button type="button" @click="pbDeleteNodeById(pbSelectedParport().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Remove Parallel Port Card
+          </button>
+        </div>
+      </template>
+
+      <!-- (VIII) COMEDI PCI/PCIe DAQ INSPECTOR -->
+      <template x-if="pbInspectorKind === 'comedi_card' && pbSelectedComedi()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-orange-500/35 space-y-1">
+            <div class="font-extrabold text-orange-300 text-xs" x-text="pbSelectedComedi().title"></div>
+            <div class="text-[10px] text-gh-muted">Direct <code class="text-gh-cyan">&lt;linux/comedi.h&gt;</code> <code class="text-gh-amber">INSN_BITS</code> 32-bit bank I/O (zero <code class="text-gh-muted">libcomedi.so</code> dependency).</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="lbl">Tag Prefix</label>
+              <input type="text" x-model="pbSelectedComedi().meta.tag_prefix" @input="pbRebuildComediPins(pbSelectedComedi())"
+                autocomplete="off" spellcheck="false" class="inp font-bold text-orange-300 uppercase">
+            </div>
+            <div>
+              <label class="lbl">Comedi Device</label>
+              <input type="text" x-model="pbSelectedComedi().meta.dev_path" @input="pbRebuildComediPins(pbSelectedComedi())"
+                autocomplete="off" spellcheck="false" class="inp font-bold text-gh-cyan">
+            </div>
+          </div>
+
+          <div>
+            <label class="lbl">Board Model</label>
+            <input type="text" x-model="pbSelectedComedi().meta.board_name" @input="pbRebuildComediPins(pbSelectedComedi())"
+              autocomplete="off" spellcheck="false" class="inp font-bold text-gh-amber">
+          </div>
+
+          <div class="grid grid-cols-5 gap-1.5">
+            <div><label class="lbl">DI</label><input autocomplete="off" type="number" min="0" max="64" x-model.number="pbSelectedComedi().meta.di_count" @input="pbRebuildComediPins(pbSelectedComedi())" class="inp font-bold"></div>
+            <div><label class="lbl">DO</label><input autocomplete="off" type="number" min="0" max="64" x-model.number="pbSelectedComedi().meta.do_count" @input="pbRebuildComediPins(pbSelectedComedi())" class="inp font-bold text-gh-green"></div>
+            <div><label class="lbl">AI</label><input autocomplete="off" type="number" min="0" max="32" x-model.number="pbSelectedComedi().meta.ai_count" @input="pbRebuildComediPins(pbSelectedComedi())" class="inp font-bold text-gh-cyan"></div>
+            <div><label class="lbl">AO</label><input autocomplete="off" type="number" min="0" max="16" x-model.number="pbSelectedComedi().meta.ao_count" @input="pbRebuildComediPins(pbSelectedComedi())" class="inp font-bold text-gh-purple"></div>
+            <div><label class="lbl">CNT</label><input autocomplete="off" type="number" min="0" max="8" x-model.number="pbSelectedComedi().meta.cnt_count" @input="pbRebuildComediPins(pbSelectedComedi())" class="inp font-bold text-gh-amber"></div>
+          </div>
+
+          <button type="button" @click="pbDeleteNodeById(pbSelectedComedi().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Remove Comedi DAQ Card
+          </button>
+        </div>
+      </template>
+
+      <!-- (IX) MECH-DRIVER EGW-3001 EDGE NODE + AUTONOMOUS <1 MS REFLEX INSPECTOR -->
+      <template x-if="pbInspectorKind === 'mech_driver_edge' && pbSelectedMechDriverEdge()">
+        <div class="flex-1 overflow-y-auto p-4 space-y-3.5">
+          <div class="p-3 rounded-xl bg-[#06090e] border border-emerald-500/35 space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-emerald-300 text-xs" x-text="pbSelectedMechDriverEdge().title"></span>
+              <span class="px-1.5 py-0.5 rounded border text-[9px] font-extrabold"
+                :class="pbSelectedMechDriverEdge().online ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-red-500/15 border-red-500/40 text-gh-coral'"
+                x-text="pbSelectedMechDriverEdge().online ? 'ONLINE' : 'STALE / OFFLINE'"></span>
+            </div>
+            <div class="text-[10px] text-gh-muted">UDP <code class="text-gh-cyan">MDN2 :12110</code> binary link. Link loss &gt; watchdog marks all <code class="text-gh-cyan">EGW*</code> slots <code class="text-gh-coral">STALE</code> so Safety Interlocks trip fail-closed.</div>
+          </div>
+
+          <div class="grid grid-cols-12 gap-2">
+            <div class="col-span-4">
+              <label class="lbl">Tag Prefix</label>
+              <input type="text" x-model="pbSelectedMechDriverEdge().meta.tag_prefix" @input="pbRebuildEdgeNodePins(pbSelectedMechDriverEdge())"
+                autocomplete="off" spellcheck="false" class="inp font-bold text-emerald-300 uppercase">
+            </div>
+            <div class="col-span-5">
+              <label class="lbl">Edge IPv4</label>
+              <input type="text" x-model="pbSelectedMechDriverEdge().meta.host_ip" @input="pbRebuildEdgeNodePins(pbSelectedMechDriverEdge())"
+                autocomplete="off" spellcheck="false" class="inp font-bold text-gh-cyan">
+            </div>
+            <div class="col-span-3">
+              <label class="lbl">UDP Port</label>
+              <input autocomplete="off" type="number" x-model.number="pbSelectedMechDriverEdge().meta.port" @input="pbRebuildEdgeNodePins(pbSelectedMechDriverEdge())" class="inp font-bold">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="lbl">Comms Watchdog (ms)</label>
+              <input autocomplete="off" type="number" min="20" max="5000" step="10" x-model.number="pbSelectedMechDriverEdge().meta.comms_watchdog_ms" class="inp font-bold text-gh-amber">
+            </div>
+            <div>
+              <label class="lbl">Shared Auth Token</label>
+              <input type="password" x-model="pbSelectedMechDriverEdge().meta.auth_token" autocomplete="off" placeholder="Optional MAC token" class="inp font-bold">
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#06090e] border border-gh-border space-y-2">
+            <div class="text-[10.5px] font-extrabold text-gh-cyan uppercase">8-Pin Mode Map (IO_0 .. IO_7)</div>
+            <div class="grid grid-cols-4 gap-1.5">
+              <template x-for="pIdx in [0,1,2,3,4,5,6,7]" :key="'egw_pm_' + pIdx">
+                <div>
+                  <label class="lbl" x-text="`IO_${pIdx}`"></label>
+                  <select x-model="pbSelectedMechDriverEdge().meta.pin_modes[pIdx]" @change="pbRebuildEdgeNodePins(pbSelectedMechDriverEdge())"
+                    class="inp py-1 px-1.5 text-[10px] font-bold text-gh-cyan">
+                    <option value="DI">DI</option>
+                    <option value="DO">DO</option>
+                    <option value="AI">AI</option>
+                    <option value="AO">AO</option>
+                    <option value="UNUSED">OFF</option>
+                  </select>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Local Edge Reflex Rules (<1 ms Autonomous on EGW-3001) -->
+          <div class="p-3 rounded-xl bg-[#06090e] border border-emerald-500/40 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-[10.5px] font-extrabold text-emerald-300 uppercase">⚡ Local Edge Reflex Rules (&lt;1 ms Autonomous)</div>
+                <div class="text-[9px] text-gh-muted">Executes directly inside <code class="text-gh-cyan">mech_driverd</code> even if Ethernet cable is unplugged!</div>
+              </div>
+              <button type="button" @click="pbAddEdgeReflexRule(pbSelectedMechDriverEdge())"
+                class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[10px] shrink-0">+ Rule</button>
+            </div>
+
+            <template x-if="!pbSelectedMechDriverEdge().meta.reflexes || pbSelectedMechDriverEdge().meta.reflexes.length === 0">
+              <div class="py-2 text-center text-[10px] text-gh-muted italic">No local autonomous reflex rules configured.</div>
+            </template>
+
+            <div class="space-y-2">
+              <template x-for="(rx, rxIdx) in (pbSelectedMechDriverEdge().meta.reflexes || [])" :key="'egw_rx_' + rxIdx">
+                <div class="p-2 rounded-lg bg-[#0b1017] border border-gh-border space-y-1.5 text-[10px]">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+                      <input type="checkbox" x-model="rx.enabled">
+                      <span class="font-extrabold text-emerald-300" x-text="`IF IO_${rx.src_pin} ${rx.src_op} → IO_${rx.dst_pin} ${rx.dst_action}`"></span>
+                    </label>
+                    <button type="button" @click="pbRemoveEdgeReflexRule(pbSelectedMechDriverEdge(), rxIdx)"
+                      class="text-gh-muted hover:text-gh-coral font-extrabold px-1">×</button>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <div>
+                      <label class="lbl">Src Pin</label>
+                      <select x-model.number="rx.src_pin" class="inp py-0.5 px-1 text-[10px] font-bold">
+                        <template x-for="sp in [0,1,2,3,4,5,6,7]" :key="'sp_'+sp"><option :value="sp" x-text="`IO_${sp}`"></option></template>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="lbl">Condition</label>
+                      <select x-model="rx.src_op" class="inp py-0.5 px-1 text-[10px] font-bold text-gh-cyan">
+                        <option value="HIGH">== HIGH</option>
+                        <option value="LOW">== LOW</option>
+                        <option value="GT">&gt; Thresh</option>
+                        <option value="LT">&lt; Thresh</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="lbl">Threshold</label>
+                      <input autocomplete="off" type="number" step="any" x-model.number="rx.threshold" class="inp py-0.5 px-1 text-[10px] font-bold">
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <div>
+                      <label class="lbl">Dst Pin</label>
+                      <select x-model.number="rx.dst_pin" class="inp py-0.5 px-1 text-[10px] font-bold">
+                        <template x-for="dp in [0,1,2,3,4,5,6,7]" :key="'dp_'+dp"><option :value="dp" x-text="`IO_${dp}`"></option></template>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="lbl">Action</label>
+                      <select x-model="rx.dst_action" class="inp py-0.5 px-1 text-[10px] font-bold text-gh-amber">
+                        <option value="FORCE_LOW">FORCE LOW (0)</option>
+                        <option value="FORCE_HIGH">FORCE HIGH (1)</option>
+                        <option value="SET_AO">SET AO</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="lbl">Hold (ms)</label>
+                      <input autocomplete="off" type="number" min="0" step="25" x-model.number="rx.hold_ms" class="inp py-0.5 px-1 text-[10px] font-bold">
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <button type="button" @click="pbDeleteNodeById(pbSelectedMechDriverEdge().node_id)"
+            class="w-full py-2 rounded-xl bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-xs">
+            Remove EGW-3001 Edge Node
+          </button>
+        </div>
+      </template>
+    </aside>
+
+  </div>
+
+  <!-- STAGE & CONFIRM DEPLOY DIFF MODAL -->
+  <div x-show="pbStageModalOpen" x-cloak @keydown.escape.window="if(!pbDeploying) pbStageModalOpen = false"
+    style="z-index: 10020;"
+    class="fixed inset-0 z-[10020] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono text-xs">
+    <div @click.outside="if(!pbDeploying) pbStageModalOpen = false"
+      class="bg-[#0b1017] border-2 border-gh-steel rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+
+      <div class="px-5 py-3.5 bg-[#06090e] border-b border-gh-border flex items-center justify-between">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full" :class="pbStageResult.valid ? 'bg-gh-green' : 'bg-gh-coral'"></span>
+          <span class="font-extrabold text-sm text-white uppercase tracking-wider">Stage &amp; Confirm Hardware Deploy</span>
+        </div>
+        <button type="button" @click="if(!pbDeploying) pbStageModalOpen = false"
+          class="px-3 py-1 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-white font-bold">Cancel</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-3.5">
+        <template x-if="pbStageLoading">
+          <div class="py-8 text-center text-gh-cyan font-bold">⟳ Compiling Patchbay hardware staging diff...</div>
+        </template>
+
+        <template x-if="!pbStageLoading">
+          <div class="space-y-3.5">
+            <template x-if="(pbStageResult.errors || []).length > 0">
+              <div class="p-3.5 rounded-xl bg-red-500/15 border border-red-500/45 space-y-1">
+                <div class="font-extrabold text-gh-coral uppercase text-[11px]">✕ Validation Blocked Deploy</div>
+                <template x-for="(err, ei) in pbStageResult.errors" :key="'st_err_' + ei">
+                  <div class="text-gh-coral text-[11px]" x-text="`• ${err}`"></div>
+                </template>
+              </div>
+            </template>
+
+            <div x-show="pbStageResult.requires_ecat_restart"
+              class="p-3 rounded-xl bg-amber-500/15 border border-amber-500/45 text-gh-amber text-[11px] font-bold">
+              ⚡ Note: <code class="text-white">/etc/mech/ethercat.conf</code> changed — confirming will invoke <code class="text-white">apply-ethercat-conf</code> and cleanly restart <code class="text-white">mech-ethercat</code> to apply Pre-Op CoE SDOs (<code class="text-white">0x2000</code> / <code class="text-white">0x2001</code>). <code class="text-gh-green">mech-studio</code> stays running with zero scan interruption!
+            </div>
+
+            <div x-show="(pbStageResult.armed_axes || []).length > 0"
+              class="p-3.5 rounded-xl bg-red-500/15 border border-red-500/45 space-y-2">
+              <div class="font-extrabold text-gh-coral text-[11px]">
+                ⚠ IEC 60204-1 Safety Guard: Armed Axis Detected (<span x-text="(pbStageResult.armed_axes || []).join(', ')"></span>)
+              </div>
+              <label class="flex items-center space-x-2 cursor-pointer text-gh-text font-bold text-[11px]">
+                <input type="checkbox" x-model="pbDisarmArmedConfirm">
+                <span>Disarm affected axis torque (<code class="text-gh-amber">Enable = false</code>) and sync <code class="text-gh-cyan">TargetPos = ActualPos</code> before applying changes</span>
+              </label>
+            </div>
+
+            <template x-if="(pbStageResult.diff || []).length === 0 && (pbStageResult.errors || []).length === 0">
+              <div class="p-6 rounded-xl bg-[#06090e] border border-gh-border text-center text-gh-muted">
+                No register or configuration diffs pending (multi-sheet canvas layout will still be saved).
+              </div>
+            </template>
+
+            <template x-if="(pbStageResult.diff || []).length > 0">
+              <div class="rounded-xl border border-gh-border overflow-hidden divide-y divide-gh-border bg-[#06090e]">
+                <template x-for="(d, di) in pbStageResult.diff" :key="'diff_row_' + di">
+                  <div class="p-3 space-y-1">
+                    <div class="flex items-center justify-between">
+                      <span class="font-extrabold text-gh-cyan" x-text="`${d.target} · ${d.field}`"></span>
+                      <span class="text-[10px] text-gh-muted" x-text="`${d.before} → ${d.after}`"></span>
+                    </div>
+                    <div class="text-[11px] text-gh-text" x-text="d.summary"></div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+
+      <div class="px-5 py-3 bg-[#06090e] border-t border-gh-border flex items-center justify-between">
+        <span class="text-[10.5px] text-gh-muted">IEC 60204-1 Guarantee: Motor torque is never auto-enabled on deploy.</span>
+        <div class="flex items-center space-x-2.5">
+          <button type="button" @click="pbStageModalOpen = false" :disabled="pbDeploying"
+            class="px-4 py-1.5 rounded-xl bg-gh-inset border border-gh-border text-gh-text font-bold">Cancel</button>
+          <button id="btn-patchbay-confirm-deploy" type="button"
+            @click="confirmPatchbayDeploy()"
+            :disabled="pbStageLoading || pbDeploying || !pbStageResult.valid || ((pbStageResult.armed_axes || []).length > 0 && !pbDisarmArmedConfirm)"
+            class="px-5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold shadow transition">
+            <span x-text="pbDeploying ? 'Deploying...' : 'Confirm & Deploy'"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>

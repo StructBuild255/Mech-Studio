@@ -1,0 +1,6 @@
+MECH_ABI_VERSION=0.5.4
+3a86fbfb43acf428013bfbcd244b3c7978b1b2bff68172aa532b69097a8e053a  mech/abi/intercom.d
+abfe3eb4c747e4030b5ac17e341c05ef4a8dadb0b74b0b9b24038073bb332406  mech/abi/io_shm.d
+71e8ebf7710e933b5d822adb133eb0ebb50fb9a80bab34f4b5ad71c8f7a93a63  mech/abi/motion.d
+ba551962efdcde24a4671aac7986ed8e403d3dc7ae0f3a411373541375f656e3  mech/abi/package.d
+6c80ee58b09fa900e2dcf2fafcd25ffab97f35fa67ded8021d12634507014003  mech/abi/shm.d

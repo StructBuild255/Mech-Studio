@@ -1,0 +1,12 @@
+Package: mech-studio
+Version: @VERSION@
+Section: misc
+Priority: optional
+Architecture: @ARCH@
+Maintainer: StructBuild255 <StructBuild255@users.noreply.github.com>
+Depends: libc6, libphobos2-ldc-shared110, libsqlite3-0, sqlite3, ldc, g++, build-essential, iproute2, python3 (>= 3.11)
+Homepage: https://github.com/StructBuild255/Mech-Studio
+Description: Mech-Studio Core PLC Runtime, SHM Backplane & Web HMI (v1.2 FHS)
+ Native Dlang industrial PLC control plane, lock-free /dev/shm/mech_gvl v2
+ backplane owner, live Function Block (.so) & HAL compiler, MechLink v1 UDP
+ fieldbus transceiver, Web/Raylib HMI, and sanitized starter blueprint.
