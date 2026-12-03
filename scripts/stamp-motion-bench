@@ -1,0 +1,21 @@
+#!/bin/sh
+# Idempotent Motion Bench Cartridge Stamper (Pure POSIX /bin/sh -> Native Dlang)
+set -eu
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+if [ -n "${MECH_STUDIO_BIN:-}" ] && [ -x "${MECH_STUDIO_BIN}" ]; then
+    exec "${MECH_STUDIO_BIN}" --cli-stamp-motion-bench --repo-root "${REPO_DIR}" "$@"
+fi
+
+if [ -x "${REPO_DIR}/mech_studio_server" ]; then
+    exec "${REPO_DIR}/mech_studio_server" --cli-stamp-motion-bench --repo-root "${REPO_DIR}" "$@"
+fi
+
+if [ -x /usr/lib/mech/mech-studio/mech_studio_server ]; then
+    exec /usr/lib/mech/mech-studio/mech_studio_server --cli-stamp-motion-bench "$@"
+fi
+
+echo "[FATAL] mech_studio_server binary not found." >&2
+exit 1

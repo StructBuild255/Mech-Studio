@@ -1,0 +1,6 @@
+# Mech-Studio v1.7.0 Non-Root Hardware Access Rules (FHS v1.2)
+# Grants group 'mech' (User=mech-studio) non-root character-device access to:
+#   - IEEE 1284 Parallel Port ppdev (/dev/parport0..7)
+#   - Linux Comedi PCI/PCIe DAQ & DIO cards (/dev/comedi0..15)
+SUBSYSTEM=="ppdev", GROUP="mech", MODE="0660"
+SUBSYSTEM=="comedi", GROUP="mech", MODE="0660"

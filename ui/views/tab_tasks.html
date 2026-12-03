@@ -1,0 +1,508 @@
+<!-- 4. MASTER TASKS & WATCHDOG CENTER -->
+<div x-show="activeTab==='tasks'"
+  @open-task-modal.window="taskModalOpen = true"
+  @keydown.escape.window="if (calOpen) { calOpen = false } else { taskModalOpen = false; blkInspectRow = null }"
+  x-cloak class="flex-1 flex flex-col overflow-hidden relative">
+
+  <!-- POPUP MODAL 1: MASTER TASK INSPECTOR (SCHEDULE, WATCHDOG, RECOVERY & TALL DESCRIPTION) -->
+  <div x-show="taskModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="taskModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-4xl max-h-[90vh] p-6 space-y-4 shadow-2xl flex flex-col overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full" :class="taskForm.enabled ? 'bg-gh-green shadow-[0_0_8px_#3fb950]' : 'bg-gh-amber shadow-[0_0_8px_#d29922]'"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider">Master Task Inspector</span>
+          <span class="text-xs font-bold text-gh-cyan" x-text="taskForm.task_name ? `// ${taskForm.task_name}` : '// NEW TASK'"></span>
+        </div>
+        <button type="button" @click="taskModalOpen=false; calOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-4 flex-1 flex flex-col">
+        <!-- Row 1: Task ID, Active/Paused (enabled), Schedule Mode (display_unit) & 12h Schedule Picker -->
+        <!-- NOTE: enabled and display_unit are independent. Pausing never changes the schedule mode or interval. -->
+        <div class="grid grid-cols-12 gap-3 shrink-0 items-end">
+          <div class="col-span-3">
+            <label class="lbl">Task ID</label>
+            <input autocomplete="off" spellcheck="false" x-model="taskForm.task_name" @keydown.enter.prevent="saveTask()" :disabled="!canEdit()" placeholder="MAIN_FAST" class="inp font-bold text-gh-cyan uppercase">
+          </div>
+          <div class="col-span-2">
+            <label class="lbl">Task State</label>
+            <button type="button" id="task-inspector-state-toggle" @click="toggleTaskActive()" :disabled="!canOperate()"
+              :title="selTask ? 'Pause / resume immediately (schedule mode is kept)' : 'Initial state when this task is first saved'"
+              :class="taskForm.enabled ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-red-500/15 border-red-500/40 text-gh-coral'"
+              class="w-full py-1.5 px-2 rounded border font-bold text-xs transition"
+              x-text="taskForm.enabled ? '● ACTIVE' : '⏸ PAUSED'"></button>
+          </div>
+          <div class="col-span-3">
+            <label class="lbl">Schedule Mode</label>
+            <select id="task-inspector-mode" x-model="taskForm.display_unit" @change="onTaskUnitChange()" :disabled="!canEdit()" class="inp text-gh-purple font-bold">
+              <optgroup label="Cyclic Interval">
+                <option value="ms">Milliseconds</option><option value="sec">Seconds</option>
+                <option value="min">Minutes</option><option value="hr">Hours</option>
+              </optgroup>
+              <optgroup label="Calendar Schedule (12h AM/PM)">
+                <option value="daily">Daily</option><option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option>
+                <option value="datetime">Date &amp; Time (one-shot)</option>
+              </optgroup>
+            </select>
+          </div>
+          <div class="col-span-3" x-show="isCyclicUnit(taskForm.display_unit)">
+            <label class="lbl" x-text="`Cycle Rate (${taskForm.display_unit})`"></label>
+            <input autocomplete="off" x-model="taskForm.rate_val" @keydown.enter.prevent="saveTask()" :disabled="!canEdit()" type="number" step="any" min="0.05" class="inp font-bold text-gh-text">
+          </div>
+
+          <!-- Calendar modes: one dark 12h picker popover for daily / weekly / monthly / quarterly / datetime -->
+          <div class="col-span-3 relative" x-show="isCalendarUnit(taskForm.display_unit)">
+            <label class="lbl text-gh-amber">Schedule (12h)</label>
+            <button type="button" id="task-inspector-sched-btn" @click.stop="openSchedPicker()" :disabled="!canEdit()"
+              :class="calOpen ? 'border-gh-amber ring-1 ring-gh-amber/40' : 'border-gh-steel hover:border-gh-amber'"
+              class="w-full py-1.5 px-2.5 rounded border bg-gh-inset flex items-center justify-between space-x-2 text-left transition">
+              <span class="font-bold text-gh-amber text-xs truncate" x-text="taskForm.schedule_at || 'Pick schedule'"></span>
+              <svg class="w-3.5 h-3.5 shrink-0 text-gh-amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+            </button>
+
+            <div x-show="calOpen" x-cloak x-transition.opacity.duration.120ms @click.outside="calOpen=false"
+              style="color-scheme: dark"
+              class="absolute right-0 top-full mt-1.5 z-[60] w-[22rem] bg-gh-canvas border border-gh-steel ring-1 ring-gh-accent/25 rounded-xl shadow-2xl shadow-black/70 p-3 space-y-3 font-mono text-xs">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-gh-muted" x-text="`${taskForm.display_unit} schedule`"></span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-amber font-bold">12-HOUR</span>
+              </div>
+
+              <!-- Weekly: weekday chips -->
+              <div x-show="taskForm.display_unit==='weekly'" class="grid grid-cols-7 gap-1">
+                <template x-for="d in weekdayOptions()" :key="d">
+                  <button type="button" @click.stop="pickWeekday(d)"
+                    :class="schedWeekday===d ? 'bg-blue-600 border-blue-500 text-white' : 'bg-gh-panel border-gh-border text-gh-text hover:border-gh-accent'"
+                    class="py-1.5 rounded border text-[10px] font-bold" x-text="d"></button>
+                </template>
+              </div>
+
+              <!-- Quarterly: month-in-quarter -->
+              <div x-show="taskForm.display_unit==='quarterly'" class="grid grid-cols-3 gap-1">
+                <template x-for="q in ['M1','M2','M3']" :key="q">
+                  <button type="button" @click.stop="pickQuarterMonth(q)"
+                    :class="schedQuarterMonth===q ? 'bg-purple-600/80 border-gh-purple text-white' : 'bg-gh-panel border-gh-border text-gh-text hover:border-gh-purple'"
+                    class="py-1 px-1 rounded border leading-tight">
+                    <span class="block text-[10px] font-bold" x-text="`Month ${q.slice(1)}`"></span>
+                    <span class="block text-[9px] opacity-75" x-text="quarterMonthLabel(q)"></span>
+                  </button>
+                </template>
+              </div>
+
+              <!-- Monthly / Quarterly: day-of-month grid -->
+              <div x-show="['monthly','quarterly'].includes(taskForm.display_unit)" class="space-y-1">
+                <div class="text-[10px] text-gh-muted font-bold uppercase">Day of Month</div>
+                <div class="grid grid-cols-7 gap-1 text-center">
+                  <template x-for="d in monthDayGrid()" :key="d">
+                    <button type="button" @click.stop="pickMonthDay(d)"
+                      :class="Number(schedMonthDay)===d ? 'bg-blue-600 border-blue-500 text-white font-bold' : 'bg-gh-panel border-gh-border text-gh-text hover:border-gh-accent'"
+                      class="py-1 rounded border text-[11px]" x-text="d"></button>
+                  </template>
+                </div>
+                <div x-show="taskForm.display_unit==='monthly' && Number(schedMonthDay) > 28" class="text-[10px] text-gh-amber">Days 29–31 are skipped in shorter months.</div>
+              </div>
+
+              <!-- Date & Time: month calendar -->
+              <div x-show="taskForm.display_unit==='datetime'" class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <button type="button" @click.stop="calPrevMonth()" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border hover:border-gh-accent text-gh-cyan font-bold">&lsaquo;</button>
+                  <span class="font-bold text-gh-text" x-text="calMonthLabel()"></span>
+                  <button type="button" @click.stop="calNextMonth()" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border hover:border-gh-accent text-gh-cyan font-bold">&rsaquo;</button>
+                </div>
+                <div class="grid grid-cols-7 gap-1 text-center text-[10px] text-gh-muted font-bold"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
+                <div class="grid grid-cols-7 gap-1 text-center">
+                  <template x-for="(d, idx) in calDaysGrid()" :key="idx">
+                    <div><button type="button" x-show="d" @click.stop="calPickDay(d)"
+                      :class="d===calDay ? 'bg-blue-600 border-blue-500 text-white font-bold' : (calIsToday(d) ? 'bg-gh-panel border-gh-amber text-gh-amber font-bold' : (calIsPast(d) ? 'bg-gh-inset border-gh-border/50 text-gh-muted/60' : 'bg-gh-panel border-gh-border text-gh-text hover:border-gh-accent'))"
+                      class="w-full py-1 rounded border text-[11px]" x-text="d"></button></div>
+                  </template>
+                </div>
+              </div>
+
+              <!-- 12h time + AM/PM toggle (all calendar modes) -->
+              <div class="pt-2 border-t border-gh-border flex items-center justify-between">
+                <span class="text-[10px] text-gh-muted font-bold uppercase">Time</span>
+                <div class="flex items-center space-x-1">
+                  <select x-model="schedHour12" @change="syncPartsToSchedule()" class="inp w-14 py-1 px-1 text-center text-gh-cyan font-bold" aria-label="Hour">
+                    <template x-for="h in hourOptions()" :key="h"><option :value="h" :selected="h===schedHour12" x-text="h"></option></template>
+                  </select>
+                  <span class="font-bold text-gh-muted">:</span>
+                  <select x-model="schedMin" @change="syncPartsToSchedule()" class="inp w-14 py-1 px-1 text-center text-gh-cyan font-bold" aria-label="Minute">
+                    <template x-for="m in minuteOptions()" :key="m"><option :value="m" :selected="m===schedMin" x-text="m"></option></template>
+                  </select>
+                  <div class="flex rounded border border-gh-amber overflow-hidden ml-1" role="group" aria-label="AM or PM">
+                    <button type="button" @click.stop="setAmPm('AM')" :class="schedAmPm==='AM' ? 'bg-gh-amber text-gh-inset' : 'bg-gh-inset text-gh-amber hover:bg-amber-500/15'" class="px-2 py-1 font-bold text-[10px]">AM</button>
+                    <button type="button" @click.stop="setAmPm('PM')" :class="schedAmPm==='PM' ? 'bg-gh-amber text-gh-inset' : 'bg-gh-inset text-gh-amber hover:bg-amber-500/15'" class="px-2 py-1 font-bold text-[10px] border-l border-gh-amber">PM</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="px-2 py-1.5 rounded bg-gh-inset border border-gh-border text-[11px] text-gh-cyan font-bold" x-text="schedPreview()"></div>
+
+              <div class="flex justify-between">
+                <button type="button" x-show="taskForm.display_unit==='datetime'" @click.stop="calToday()" class="px-2 py-1 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan text-gh-cyan text-[10px] font-bold">Today</button>
+                <span x-show="taskForm.display_unit!=='datetime'"></span>
+                <button type="button" @click.stop="syncPartsToSchedule(); calOpen=false" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold">Done</button>
+              </div>
+            </div>
+          </div>
+          <div class="col-span-1"><label class="lbl">Priority</label><input autocomplete="off" x-model="taskForm.priority" :disabled="!canEdit()" type="number" class="inp px-1 text-center"></div>
+        </div>
+        <!-- Row 2: Watchdog Max Faults, On-Fault Recovery Block & Inbound Webhook URL -->
+        <div class="grid grid-cols-12 gap-3 shrink-0">
+          <div class="col-span-3">
+            <label class="lbl">Max Faults (Watchdog)</label>
+            <input autocomplete="off" x-model="taskForm.max_consec_faults" :disabled="!canEdit()" type="number" min="1" class="inp text-gh-coral font-bold">
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">On-Fault Recovery Block</label>
+            <select x-model="taskForm.on_fault_block" :disabled="!canEdit()" class="inp text-gh-purple font-bold">
+              <option value="NONE">NONE</option>
+              <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" x-text="b.name"></option></template>
+            </select>
+          </div>
+          <div class="col-span-5">
+            <label class="lbl">Inbound REST RPC Endpoint</label>
+            <input autocomplete="off" spellcheck="false" :value="`/api/rpc/call`" readonly class="inp text-gh-cyan select-text mono-code">
+          </div>
+        </div>
+
+        <!-- Row 2B: CPU Core Affinity (Pinning) & Owned Subsystem Families (Single-Writer Guardrail) -->
+        <div class="grid grid-cols-12 gap-3 shrink-0 p-3 rounded-xl bg-[#070a10] border border-gh-border">
+          <div class="col-span-4">
+            <label class="lbl flex items-center justify-between">
+              <span>CPU Core Affinity</span>
+              <span class="text-[9.5px] font-bold text-gh-cyan" x-text="`Host: ${state.cpu_count || 4} Cores`"></span>
+            </label>
+            <select x-model.number="taskForm.cpu_core" :disabled="!canEdit()" class="inp font-bold text-gh-cyan">
+              <template x-for="co in cpuCoreOptions()" :key="'core_opt_' + co.value">
+                <option :value="co.value" :selected="Number(taskForm.cpu_core ?? -1) === Number(co.value)" x-text="co.label"></option>
+              </template>
+            </select>
+          </div>
+          <div class="col-span-8">
+            <label class="lbl flex items-center justify-between">
+              <span>Owned Subsystem Families (Single-Writer Lock)</span>
+              <span class="text-[9.5px] text-gh-muted">Only blocks in this task can write to owned <code class="text-gh-amber">g.&lt;family&gt;.*</code></span>
+            </label>
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              <template x-for="f in availableFamilies()" :key="'own_fam_' + f">
+                <button type="button"
+                  @click="if(canEdit()) toggleTaskOwnedFamily(f)"
+                  :class="isFamilyOwnedByTaskForm(f)
+                    ? 'bg-amber-500/20 border-gh-amber text-gh-amber font-extrabold shadow-sm'
+                    : 'bg-gh-inset border-gh-border text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+                  class="px-2.5 py-1 rounded-lg border text-[10.5px] uppercase tracking-wider transition flex items-center space-x-1">
+                  <span x-text="isFamilyOwnedByTaskForm(f) ? '✓ ' + f : f"></span>
+                </button>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: Tall Description & Engineering Notes Box -->
+        <div class="flex-1 flex flex-col">
+          <label class="lbl">Task Description &amp; Engineering Notes</label>
+          <textarea x-model="taskForm.description" :disabled="!canEdit()" rows="7" placeholder="Enter task purpose, subsystem timing requirements, hardware dependencies, or watchdog recovery notes..." class="inp flex-1 text-gh-muted focus:text-gh-text select-text leading-relaxed"></textarea>
+        </div>
+
+        <!-- Modal Footer -->
+        <div class="flex justify-between items-center pt-3 border-t border-gh-border shrink-0">
+          <div class="flex items-center space-x-2">
+            <button type="button" x-show="selTask && canEdit()" @click="deleteMasterTask(taskForm.task_name); taskModalOpen=false; calOpen=false" class="px-3 py-1.5 rounded bg-red-500/15 border border-red-500/40 text-gh-coral hover:bg-red-500/25 text-xs font-bold">Delete Task</button>
+            <span class="text-[10px] text-gh-muted" x-text="selTask ? `Faults: ${taskForm.consec_faults || 0}/${taskForm.max_consec_faults || 3} • Exceeds: ${taskForm.exceed_count ?? taskForm.overrun_count ?? 0}` : 'New Master Task'"></span>
+          </div>
+          <div class="flex space-x-2">
+            <button type="button" @click="taskModalOpen=false; calOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text text-xs font-bold">Cancel</button>
+            <button type="button" x-show="canEdit()" :disabled="taskSaveBusy" @click.stop.prevent="saveTask()" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold" x-text="taskSaveBusy ? 'Saving...' : 'Save & Close'"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- POPUP MODAL 2: ASSIGNED FUNCTION BLOCK INSPECTOR -->
+  <div x-show="blkInspectRow" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="blkInspectRow=null" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-4xl max-h-[90vh] p-6 space-y-4 shadow-2xl flex flex-col overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-purple shadow-[0_0_8px_#d2a8ff]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider">Task Block Inspector</span>
+          <span class="text-xs font-bold text-gh-cyan" x-text="blkInspectRow ? `// ${blkInspectRow.name}` : ''"></span>
+        </div>
+        <button @click="blkInspectRow=null" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <template x-if="blkInspectRow">
+        <div class="space-y-4 flex-1 flex flex-col">
+          <div class="grid grid-cols-12 gap-3 shrink-0">
+            <div class="col-span-5">
+              <label class="lbl">Function Block ID</label>
+              <input autocomplete="off" spellcheck="false" :value="blkInspectRow.name" readonly class="inp font-bold text-gh-cyan">
+            </div>
+            <div class="col-span-3">
+              <label class="lbl">Subsystem Family</label>
+              <input autocomplete="off" spellcheck="false" :value="blkInspectRow.family || 'GENERAL'" readonly class="inp font-bold text-gh-amber uppercase">
+            </div>
+            <div class="col-span-2">
+              <label class="lbl">Language</label>
+              <input autocomplete="off" spellcheck="false" :value="blkInspectRow.block_type" readonly class="inp font-bold text-gh-purple">
+            </div>
+            <div class="col-span-2">
+              <label class="lbl">Order (#)</label>
+              <input autocomplete="off" type="number" step="10" x-model.number="blkInspectRow.task_order" @change="onGridRowChangeOrder(blkInspectRow, blkInspectRow.task_order)" :disabled="!canEdit()" class="inp font-bold text-gh-amber">
+            </div>
+          </div>
+
+          <div class="shrink-0">
+            <label class="lbl">Last Execution Output / Telemetry (<span x-text="`${blkInspectRow.last_duration_ms} ms • #${blkInspectRow.run_count} runs`"></span>)</label>
+            <textarea :value="blkInspectRow.last_output || 'No output recorded yet.'" readonly rows="4" class="inp mono-code text-gh-green select-text leading-relaxed"></textarea>
+          </div>
+
+          <div class="flex-1 flex flex-col">
+            <label class="lbl">Block Engineering Description</label>
+            <textarea :value="blkInspectRow.description || 'No description provided for this block.'" readonly rows="8" class="inp flex-1 text-gh-muted select-text leading-relaxed"></textarea>
+          </div>
+
+          <div class="flex justify-between items-center pt-3 border-t border-gh-border shrink-0">
+            <span class="text-[10px] text-gh-muted" x-text="`Rev ${blkInspectRow.current_rev} (@${blkInspectRow.last_author}) • Last Run: ${blkInspectRow.last_run}`"></span>
+            <div class="flex space-x-2">
+              <button @click="blkInspectRow=null" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text text-xs font-bold">Close</button>
+              <button @click="openPopoutBlockStudio(blkInspectRow.name); blkInspectRow=null" class="px-4 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">&lt; &gt; Code &#8599;</button>
+              <button @click="openInlineBlockEditor(blkInspectRow); switchTab('studio'); blkInspectRow=null" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Open in Block Studio &#8594;</button>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- SLEEK SINGLE-LINE TOP BAR (AUTHORITATIVE MASTER TASK SCHEDULER HEADER) -->
+  <div class="bg-gh-panel border-b border-gh-border px-4 py-2.5 flex justify-between items-center flex-wrap gap-2 shrink-0">
+    <div class="flex items-center space-x-2.5 flex-wrap">
+      <div class="px-3 py-1 rounded-lg border bg-blue-500/15 border-gh-accent text-gh-accent font-bold flex items-center space-x-2">
+        <span x-text="selTask ? `Task // ${selTask}` : 'No Task Selected'"></span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-amber" x-text="selTask ? `${blocksForTask(selTask).length} Blocks` : '0'"></span>
+      </div>
+
+      <span x-show="selTask"
+        :class="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return isFastDeterministicTask(tk) ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-purple-500/15 border-purple-500/40 text-gh-purple'; })()"
+        class="px-2.5 py-1 rounded-lg border font-extrabold text-xs uppercase"
+        x-text="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return isFastDeterministicTask(tk) ? '⚡ Fast Deterministic (@nogc)' : '☁ Slow Background / Integration'; })()"></span>
+
+      <span x-show="selTask"
+        class="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/35 text-gh-amber font-bold text-xs"
+        x-text="selTask ? formatSchedule((state.tasks || []).find(t => t.task_name === selTask) || taskForm) : ''"></span>
+
+      <span x-show="selTask"
+        class="px-2.5 py-1 rounded-lg bg-purple-500/10 border border-purple-500/35 text-gh-purple font-bold text-xs mono-code"
+        x-text="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; const sc = Number(tk.last_cycle_us || 0).toFixed(1); const mj = Number(tk.max_jitter_us ?? tk.jitter_us ?? 0).toFixed(1); return `TID: ${tk.os_tid || '--'} • Last Scan: ${sc} µs • Max Jitter: ${mj} µs (#${tk.cycle_count || 0})`; })()"></span>
+
+      <span x-show="selTask"
+        :class="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; const st = tk.thread_state || (tk.enabled ? 'RUNNING' : 'IDLE'); return st === 'FAULT' ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : (tk.enabled ? 'bg-emerald-500/10 border-emerald-500/35 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'); })()"
+        class="px-2.5 py-1 rounded-lg border font-bold text-xs mono-code"
+        x-text="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return `Thread: ${tk.thread_state || (tk.enabled ? 'RUNNING' : 'IDLE')}`; })()"></span>
+
+      <span x-show="selTask"
+        class="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/35 text-gh-cyan font-bold text-xs mono-code"
+        x-text="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return formatTaskCoreBadge(tk); })()"></span>
+
+      <span x-show="selTask && taskOwnedFamiliesList((state.tasks || []).find(t => t.task_name === selTask) || taskForm).length > 0"
+        class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-gh-amber font-bold text-xs mono-code"
+        x-text="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return `Owned: [${taskOwnedFamiliesList(tk).join(', ')}]`; })()"></span>
+
+      <span x-show="selTask"
+        :class="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return (tk.exceed_count || tk.overrun_count || 0) > 0 ? 'bg-red-500/15 border-red-500/40 text-gh-coral' : 'bg-gh-inset border-gh-border text-gh-muted'; })()"
+        class="px-2.5 py-1 rounded-lg border font-bold text-xs mono-code"
+        x-text="(() => { const tk = (state.tasks || []).find(t => t.task_name === selTask) || taskForm || {}; return `Exceeds: ${tk.exceed_count ?? tk.overrun_count ?? 0}`; })()"></span>
+
+      <!-- Square Expand Button to Configure Task in Popup Modal -->
+      <button x-show="selTask" @click="taskModalOpen=true"
+        title="Configure Task Interval (ms / Calendar), Watchdog &amp; Description"
+        class="px-2.5 py-1 rounded-lg bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold flex items-center space-x-1.5 transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+          <polyline points="15 3 21 3 21 9"/>
+          <line x1="10" y1="14" x2="21" y2="3"/>
+        </svg>
+        <span>Configure Interval &amp; Watchdog</span>
+      </button>
+
+      <button x-show="canEdit()" @click="newTask(); taskModalOpen=true"
+        class="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/35 hover:bg-emerald-500/20 text-gh-green font-bold text-xs transition">
+        + New Master Task
+      </button>
+
+      <span x-show="selTask && taskForm.description" class="text-[11px] text-gh-muted truncate max-w-md" x-text="taskForm.description"></span>
+    </div>
+
+    <div class="flex items-center space-x-2">
+      <template x-if="taskForm.status === 'TRIPPED' || taskForm.consec_faults > 0 || taskForm.overrun_count > 0">
+        <button @click="resetWatchdog()" class="px-3 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber font-bold text-xs transition">Reset Watchdog</button>
+      </template>
+
+      <button x-show="selTask && canOperate()" @click="toggleTaskActive()"
+        :class="taskForm.enabled ? 'bg-emerald-500/10 border-emerald-500/30 text-gh-green hover:bg-emerald-500/20' : 'bg-red-500/10 border-red-500/30 text-gh-coral hover:bg-red-500/20'"
+        class="px-3 py-1 rounded border font-bold text-xs flex items-center space-x-1.5 transition">
+        <span x-text="taskForm.enabled ? '● ACTIVE' : '⏸ PAUSED'"></span>
+      </button>
+
+      <button x-show="selTask && canEdit()" @click="addTaskGridRow()" class="px-3 py-1 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green hover:bg-emerald-500/20 font-bold text-xs transition">
+        + Add Function Block Row
+      </button>
+
+      <button x-show="selTask && canOperate()" @click="apiPost('/api/task/run', {task_name: selTask})" class="px-3.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-sm transition">
+        &#9654; Dispatch Cycle
+      </button>
+    </div>
+  </div>
+
+  <!-- ORDERED FUNCTION BLOCK EXECUTION TABLE (MATCHING GLOBALS & WATCHERS STYLE) -->
+  <div class="flex-1 overflow-y-auto p-4">
+    <div class="border border-gh-border rounded-lg overflow-hidden bg-gh-panel/40">
+      <table class="w-full table-fixed text-left border-collapse">
+        <thead class="bg-[#0d131c] text-gh-muted text-[9.5px] tracking-wider uppercase border-b border-gh-border sticky top-0 z-10">
+          <tr>
+            <th class="py-2.5 px-3 w-24">Order</th>
+            <th class="py-2.5 px-2 w-44">Family</th>
+            <th class="py-2.5 px-3">Function Block</th>
+            <th class="py-2.5 px-2 w-28">State</th>
+            <th class="py-2.5 px-2 w-24">Status</th>
+            <th class="py-2.5 px-2 w-36">Timing</th>
+            <th class="py-2.5 px-2 w-14 text-center" title="Inspect Block Details &amp; Output">Info</th>
+            <th class="py-2.5 px-3 w-44 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gh-border/50">
+          <!-- Assigned Function Blocks (Explicit 1 -> 2 -> 3 Execution Order + Single-Writer Badges) -->
+          <template x-for="(b, bIdx) in blocksForTask(selTask)" :key="b.name">
+            <tr class="hover:bg-white/[0.02]">
+              <!-- Order -->
+              <td class="py-2 px-3">
+                <div class="flex items-center space-x-1.5">
+                  <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-mono font-extrabold text-[10px] shrink-0"
+                    :title="`Deterministic Scan Execution Step #${bIdx + 1}`"
+                    x-text="`#${bIdx + 1}`"></span>
+                  <input autocomplete="off" type="number" step="10" :value="b.task_order || 10" :disabled="!canEdit()" @change="onGridRowChangeOrder(b, $event.target.value)" class="inp py-1 px-1.5 w-full font-bold text-gh-amber">
+                </div>
+              </td>
+
+              <!-- Subsystem Family -->
+              <td class="py-2 px-2">
+                <select @change="b._filterFam=$event.target.value" :disabled="!canEdit()" class="inp py-1 px-2 text-gh-amber font-bold uppercase w-full">
+                  <template x-for="f in availableFamilies()" :key="f">
+                    <option :value="f" :selected="(b._filterFam || b.family || 'GENERAL').toUpperCase()===f" x-text="f"></option>
+                  </template>
+                </select>
+              </td>
+
+              <!-- Stretched Function Block Selector + Single-Writer Owned Bundles & Globals Pills -->
+              <td class="py-2 px-3">
+                <div class="space-y-1">
+                  <div class="flex items-center space-x-2">
+                    <span class="inline-flex items-center shrink-0" x-html="blockTypeIcon(b.block_type)"></span>
+                    <select @change="onGridRowChangeBlock(b, $event.target.value)" :disabled="!canEdit()" class="inp py-1 px-2.5 font-bold text-gh-text w-full">
+                      <option :value="b.name" x-text="b.name" selected></option>
+                      <template x-for="c in blocksByFamily(b._filterFam || b.family).filter(x => x.name !== b.name)" :key="c.name">
+                        <option :value="c.name" x-text="c.parent_block ? `↳ ${c.name}` : c.name"></option>
+                      </template>
+                    </select>
+                  </div>
+                  <div x-show="blockOwnedWriteBadges(b).length > 0" class="flex flex-wrap items-center gap-1 pl-6">
+                    <span class="text-[8.5px] font-bold uppercase text-gh-muted">Writes:</span>
+                    <template x-for="wb in blockOwnedWriteBadges(b)" :key="wb.key">
+                      <span class="px-1.5 py-0.2 rounded border font-mono font-bold text-[9px]"
+                        :class="wb.cls"
+                        x-text="wb.label"></span>
+                    </template>
+                  </div>
+                </div>
+              </td>
+
+              <!-- Active / Paused Toggle -->
+              <td class="py-2 px-2">
+                <button @click="onGridRowToggleEnabled(b)"
+                  :class="b.enabled===0 ? 'bg-red-500/15 text-gh-coral border-red-500/40' : 'bg-emerald-500/15 text-gh-green border-emerald-500/40'"
+                  class="w-full py-1 px-2 rounded border text-[10px] font-bold"
+                  x-text="b.enabled===0 ? '○ PAUSED' : '● ACTIVE'"></button>
+              </td>
+
+              <!-- Status -->
+              <td class="py-2 px-2">
+                <span class="px-2 py-0.5 rounded border text-[10px] font-extrabold uppercase"
+                  :class="(b.faulted || b.last_status==='FAULT') ? 'bg-red-500/20 border-red-500/50 text-gh-coral animate-pulse' : 'bg-emerald-500/10 border-emerald-500/30 text-gh-green'"
+                  x-text="(b.faulted || b.last_status==='FAULT') ? 'FAULT' : (b.last_status || 'IDLE')"></span>
+              </td>
+
+              <!-- Timing -->
+              <td class="py-2 px-2 text-gh-cyan truncate" x-text="`${b.last_duration_ms} ms (#${b.run_count})`"></td>
+
+              <!-- Square Expand Info Icon Button -->
+              <td class="py-2 px-2 text-center">
+                <button @click.stop="blkInspectRow = b"
+                  :title="b.description ? `Description: ${b.description}` : 'Inspect Block Details &amp; Output'"
+                  :class="b.description ? 'text-gh-cyan border-gh-steel hover:border-gh-cyan bg-gh-inset' : 'text-gh-muted border-gh-border hover:border-gh-accent bg-gh-inset/60'"
+                  class="inline-flex items-center justify-center w-8 h-7 rounded border transition">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                    <polyline points="15 3 21 3 21 9"/>
+                    <line x1="10" y1="14" x2="21" y2="3"/>
+                  </svg>
+                </button>
+              </td>
+
+              <!-- Actions -->
+              <td class="py-2 px-3 text-right">
+                <div class="flex items-center justify-end space-x-1.5">
+                  <button x-show="(b.faulted || b.last_status==='FAULT') && canOperate()" @click.stop="clearBlockFault(b.name, selTask)" title="Clear Fault &amp; Re-Arm Function Block" class="py-1 px-2 rounded bg-amber-500/15 border border-amber-500/40 hover:bg-amber-500/25 text-gh-amber font-bold text-[10px] shrink-0">Clear Fault</button>
+                  <button @click.stop="openPopoutBlockStudio(b.name)" title="Open Function Block Code in Pop-Out Studio" class="py-1 px-2 rounded bg-blue-500/15 border border-blue-500/40 hover:bg-blue-500/25 text-gh-cyan font-bold text-[10.5px] shrink-0">&lt; &gt; Code</button>
+                  <button x-show="canEdit()" @click="onGridRowRemove(b)" class="py-1 px-2 rounded bg-red-500/15 border border-red-500/40 hover:bg-red-500/25 text-gh-coral font-bold text-[10.5px] shrink-0">Unassign</button>
+                </div>
+              </td>
+            </tr>
+          </template>
+
+          <!-- Cleanly Aligned Draft Rows -->
+          <template x-for="d in taskDraftRows" :key="d.id">
+            <tr class="bg-blue-500/5">
+              <td class="py-2 px-3">
+                <input autocomplete="off" type="number" step="10" x-model.number="d.task_order" class="inp py-1 px-2 w-full font-bold text-gh-amber">
+              </td>
+              <td class="py-2 px-2">
+                <select x-model="d.family" @change="d.block_name=''" class="inp py-1 px-2 text-gh-amber font-bold uppercase w-full">
+                  <option value="ALL">ALL</option>
+                  <template x-for="f in availableFamilies()" :key="f"><option :value="f" x-text="f"></option></template>
+                </select>
+              </td>
+              <td class="py-2 px-3">
+                <select x-model="d.block_name" @change="d.block_name = $event.target.value; onDraftBlockSelect(d, $event.target.value)" class="inp py-1 px-2.5 font-bold text-gh-cyan w-full">
+                  <option value="">-- Select Function Block --</option>
+                  <template x-for="c in blocksByFamily(d.family)" :key="c.name">
+                    <option :value="c.name" x-text="c.parent_block ? `↳ ${c.name} (${c.block_type})` : `${c.name} (${c.block_type})`"></option>
+                  </template>
+                </select>
+              </td>
+              <td class="py-2 px-2">
+                <span class="inline-block w-full py-1 px-2 rounded border border-gh-border bg-gh-inset text-gh-muted text-[10px] font-bold text-center">ASSIGNING</span>
+              </td>
+              <td class="py-2 px-2 text-gh-muted">--</td>
+              <td class="py-2 px-2 text-gh-muted">--</td>
+              <td class="py-2 px-2 text-center text-gh-muted">--</td>
+              <td class="py-2 px-3 text-right">
+                <div class="flex items-center space-x-1">
+                  <button @click="onDraftBlockSelect(d, d.block_name)" :disabled="!d.block_name" :class="d.block_name ? 'bg-emerald-500/20 border-emerald-500/50 text-gh-green hover:bg-emerald-500/30' : 'bg-gh-inset border-gh-border text-gh-muted opacity-50 cursor-not-allowed'" class="flex-1 py-1 px-1.5 rounded border font-bold text-[10.5px]">Assign</button>
+                  <button @click="taskDraftRows = taskDraftRows.filter(x => x.id !== d.id)" class="py-1 px-2 rounded bg-gh-inset border border-gh-border hover:border-gh-coral text-gh-muted hover:text-gh-coral font-bold text-[10.5px]">Cancel</button>
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+
+      <div x-show="canEdit()" class="p-2 bg-gh-inset/60 border-t border-gh-border">
+        <button @click="addTaskGridRow()" class="w-full py-1.5 rounded-lg border border-dashed border-gh-steel hover:border-gh-green text-gh-green hover:bg-emerald-500/10 font-bold text-xs">+ Add Function Block Row</button>
+      </div>
+    </div>
+  </div>
+</div>

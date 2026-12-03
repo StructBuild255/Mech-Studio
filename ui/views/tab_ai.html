@@ -1,0 +1,661 @@
+<!-- 5B. AI & MODELS CENTER WORKBENCH (PACKAGE-MANAGER STYLE ENGINES MARKETPLACE & TRUTHFUL PROFILES) -->
+<div x-show="activeTab==='ai'"
+  x-data="{
+    aiModalOpen: false,
+    saveInlineAi(m) {
+      selectAi(m);
+      aiForm.name = m.name;
+      aiForm.engine_type = m.engine_type;
+      aiForm.model_id = m.model_id;
+      aiForm.watch_globals = m.watch_globals;
+      aiForm.tool_family = m.tool_family;
+      aiForm.output_global = m.output_global;
+      saveAi();
+    }
+  }"
+  @open-ai-modal.window="aiModalOpen = true"
+  @keydown.escape.window="aiModalOpen = false"
+  x-cloak class="flex-1 flex flex-col overflow-hidden relative">
+
+  <!-- POPUP MODAL: AI PROFILE INSPECTOR (WITH DETECTED MODEL PICKER & DIRECT PULL/INSTALL) -->
+  <div x-show="aiModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6 font-mono">
+    <div @click.outside="aiModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-2xl max-h-[92vh] p-6 space-y-4 shadow-2xl flex flex-col overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-gh-border pb-3 shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-purple shadow-[0_0_8px_#d2a8ff]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase tracking-wider">AI Profile Inspector &amp; Model Manager</span>
+          <span class="text-xs font-bold text-gh-purple" x-text="aiForm.name ? `// ai.${aiForm.name}` : '// NEW AI PROFILE'"></span>
+        </div>
+        <button @click="aiModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <div class="space-y-4 flex-1 flex flex-col">
+        <!-- Live Truthful Engine Status Banner + Direct Pull / Update Trigger Inside Modal -->
+        <div class="p-3 rounded-lg bg-gh-inset border border-gh-border flex items-center justify-between gap-3 shrink-0">
+          <div class="min-w-0">
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold text-gh-cyan" x-text="currentEngineObj().title"></span>
+              <span :class="getProfileHealth(aiForm).level==='ok' ? 'bg-emerald-500/15 text-gh-green border-emerald-500/30' : (getProfileHealth(aiForm).level==='warn' ? 'bg-amber-500/15 text-gh-amber border-amber-500/30' : 'bg-red-500/20 text-gh-coral border-red-500/40')"
+                class="text-[9.5px] px-2 py-0.5 rounded border font-bold"
+                x-text="getProfileHealth(aiForm).badge"></span>
+            </div>
+            <div class="text-[11px] text-gh-muted truncate mt-0.5" x-text="aiPullMsg || getProfileHealth(aiForm).text || currentEngineStatus(aiForm.engine_type || selAiEngine).status_text"></div>
+          </div>
+          <div x-show="canEdit()" class="flex items-center space-x-1.5 shrink-0">
+            <button @click="selAiEngine = aiForm.engine_type; pullOrInstallAi('update')" :disabled="aiPullBusy"
+              class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+              x-text="aiPullBusy ? 'Working...' : `⬇ ${currentEngineObj().installLabel}`"></button>
+          </div>
+        </div>
+
+        <!-- Row 1: Call Name & Engine Type -->
+        <div class="grid grid-cols-12 gap-3 shrink-0">
+          <div class="col-span-6">
+            <label class="lbl">Call Name (<code class="text-gh-purple">ai.*</code>)</label>
+            <input x-model="aiForm.name" :disabled="!canEdit()" placeholder="e.g. alert_dispatcher" class="inp text-gh-purple font-bold">
+          </div>
+          <div class="col-span-6">
+            <label class="lbl">AI / ML Engine Backend</label>
+            <select x-model="aiForm.engine_type" @change="selAiEngine=aiForm.engine_type" :disabled="!canEdit()" class="inp text-gh-cyan font-bold">
+              <template x-for="eng in (aiCatalog || aiEngineList)" :key="eng.id"><option :value="eng.id" x-text="`${eng.id} — ${eng.title}`"></option></template>
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 2: Model Tag / Parameter + Detected Local Models Dropdown Picker -->
+        <div class="grid grid-cols-12 gap-3 shrink-0">
+          <div class="col-span-7">
+            <label class="lbl">Model Tag / Parameter (Type or Pick on Right)</label>
+            <input x-model="aiForm.model_id" :disabled="!canEdit()" placeholder="e.g. llama3.2, qwen2.5-coder, contamination=0.1" class="inp text-gh-amber font-bold">
+          </div>
+          <div class="col-span-5">
+            <label class="lbl">Detected / Preset Models</label>
+            <select @change="if($event.target.value) aiForm.model_id=$event.target.value" :disabled="!canEdit()" class="inp text-gh-cyan font-bold">
+              <option value="">-- Pick Model / Preset --</option>
+              <template x-for="lm in (currentEngineStatus(aiForm.engine_type || selAiEngine).local_models || [])" :key="lm">
+                <option :value="lm" :selected="aiForm.model_id===lm" x-text="`Installed: ${lm}`"></option>
+              </template>
+              <optgroup label="Popular Models &amp; Presets">
+                <option value="llama3.2">llama3.2 (Ollama)</option>
+                <option value="qwen2.5-coder:7b">qwen2.5-coder:7b (Ollama)</option>
+                <option value="mistral">mistral (Ollama)</option>
+                <option value="vosk-model-small-en-us-0.15">vosk-model-small-en-us-0.15 (Vosk STT)</option>
+                <option value="gpt-4o-mini">gpt-4o-mini (Cloud LLM)</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash (Cloud LLM)</option>
+                <option value="samplerate=16000,channels=1">samplerate=16000,channels=1 (Audio Capture)</option>
+                <option value="rate=175,voice=en">rate=175,voice=en (Offline TTS)</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 3: Watch Globals, Allowed Tool Family, Output Global -->
+        <div class="grid grid-cols-12 gap-3 shrink-0">
+          <div class="col-span-4">
+            <label class="lbl">Watched Input Globals (g.*)</label>
+            <input x-model="aiForm.watch_globals" :disabled="!canEdit()" placeholder="sample_counter,temp" class="inp text-gh-cyan font-bold">
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Allowed Tool Family</label>
+            <select x-model="aiForm.tool_family" :disabled="!canEdit()" class="inp text-gh-green font-bold">
+              <option value="NONE">NONE</option>
+              <option value="ALL">ALL BLOCKS</option>
+              <template x-for="grp in blockFamilies()" :key="grp.fam"><option :value="grp.fam" x-text="grp.fam"></option></template>
+            </select>
+          </div>
+          <div class="col-span-4">
+            <label class="lbl">Output Global (g.*)</label>
+            <select x-model="aiForm.output_global" :disabled="!canEdit()" class="inp text-gh-amber font-bold">
+              <option value="NONE">NONE</option>
+              <template x-for="g in state.globals" :key="g.name"><option :value="g.name" x-text="`g.${g.name}`"></option></template>
+            </select>
+          </div>
+        </div>
+
+        <!-- Row 4: Endpoint URL & Masked API Key -->
+        <div class="grid grid-cols-12 gap-3 shrink-0">
+          <div class="col-span-7">
+            <label class="lbl">Server Endpoint URL</label>
+            <input x-model="aiForm.endpoint" :disabled="!canEdit()" placeholder="http://127.0.0.1:11434" class="inp mono-code text-gh-text">
+          </div>
+          <div class="col-span-5">
+            <label class="lbl">API Key (Cloud LLM / Optional)</label>
+            <input x-model="aiForm.api_key" :disabled="!canEdit()" type="password" placeholder="Optional API key..." class="inp text-gh-cyan">
+          </div>
+        </div>
+
+        <!-- Row 5: Tall System Prompt / Engineering Notes Box -->
+        <div class="flex-1 flex flex-col">
+          <label class="lbl">System Prompt / Feature Specification / Engineering Notes</label>
+          <textarea x-model="aiForm.system_prompt" :disabled="!canEdit()" rows="8" placeholder="Enter LLM system instructions, feature notes, or model parameters..." class="inp flex-1 text-gh-string select-text leading-relaxed"></textarea>
+        </div>
+
+        <!-- Modal Footer -->
+        <div class="flex justify-between items-center pt-3 border-t border-gh-border shrink-0">
+          <div class="flex space-x-2">
+            <button x-show="selAi && canEdit()" @click="askConfirm(`Delete AI profile '${selAi}'?`, async () => { await apiPost('/api/ai/delete', {name: selAi}); aiModalOpen=false; }, 'DELETE AI PROFILE', 'Delete Profile')" class="px-3 py-1.5 rounded bg-red-500/15 border border-red-500/40 text-gh-coral font-bold text-xs">Delete Profile</button>
+            <button @click="aiModalOpen=false; aiSubView='sandbox'" class="px-3 py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-green text-gh-green font-bold text-xs">&#9654; Open in Sandbox</button>
+          </div>
+          <div class="flex space-x-2">
+            <button @click="aiModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-muted hover:text-gh-text text-xs font-bold">Cancel</button>
+            <button x-show="canEdit()" @click="saveAi(); aiModalOpen=false" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">Save &amp; Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT CATEGORY RAIL (220px) + MAIN CONTENT AREA ON RIGHT               -->
+  <!-- ===================================================================== -->
+  <div class="flex-1 flex overflow-hidden font-mono text-xs">
+    <!-- Left Rail (220px) -->
+    <div id="ai-category-rail" class="w-56 bg-[#080c12] border-r border-gh-border flex flex-col shrink-0 select-none">
+      <div class="px-3 py-2.5 border-b border-gh-border bg-[#070a10] flex items-center justify-between">
+        <span class="text-[10px] font-extrabold uppercase tracking-widest text-gh-muted">EDGE AI &amp; ML</span>
+        <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-gh-purple font-bold"
+          x-text="(state.ai_models || []).length"></span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
+        <button id="ai-rail-profiles" @click="aiSubView='config'"
+          :class="aiSubView==='config' ? 'bg-purple-500/15 border-gh-purple text-white font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-purple shrink-0"></span>
+            <span class="truncate text-xs">AI Profiles</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-purple font-bold" x-text="(state.ai_models || []).length"></span>
+        </button>
+
+        <button id="ai-rail-engines" @click="aiSubView='engines'"
+          :class="aiSubView==='engines' ? 'bg-blue-500/15 border-gh-cyan text-gh-cyan font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-cyan shrink-0"></span>
+            <span class="truncate text-xs">Engine Library</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-cyan font-bold" x-text="(aiCatalog || []).length"></span>
+        </button>
+
+        <button id="ai-rail-sandbox" @click="aiSubView='sandbox'; refreshAiSandboxTools()"
+          :class="aiSubView==='sandbox' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-green shrink-0"></span>
+            <span class="truncate text-xs">Test Sandbox</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] text-gh-green font-bold">LIVE</span>
+        </button>
+
+        <button id="ai-rail-btop" @click="aiSubView='btop'"
+          :class="aiSubView==='btop' ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'bg-transparent border-transparent text-gh-muted hover:bg-white/[0.03] hover:text-gh-text'"
+          class="w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between transition">
+          <div class="flex items-center space-x-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-gh-amber shrink-0"></span>
+            <span class="truncate text-xs">Host Sizing</span>
+          </div>
+          <span class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-[9.5px] text-gh-amber font-bold"
+            x-text="state.host_btop ? `${state.host_btop.ram_total_gb}G` : 'RAM'"></span>
+        </button>
+      </div>
+
+      <!-- Rail Footer Actions -->
+      <div class="p-2.5 border-t border-gh-border bg-[#05080d] space-y-1.5">
+        <button x-show="canEdit()"
+          @click="selAi=''; aiForm={name:'', original_name:'', engine_type:selAiEngine, endpoint:'http://127.0.0.1:11434', model_id:'llama3.2', api_key:'', system_prompt:'', tool_family:'NONE', watch_globals:'', output_global:'NONE'}; aiModalOpen=true"
+          class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+          + Add AI Profile
+        </button>
+        <button @click="refreshAiStatuses()" :disabled="aiPullBusy"
+          class="w-full py-1.5 px-3 rounded-xl bg-[#0b1017] border border-gh-border hover:border-gh-cyan text-gh-cyan font-bold text-[11px] flex items-center justify-center space-x-1.5 transition">
+          <span :class="aiPullBusy && 'animate-spin'">&#8635;</span>
+          <span x-text="aiPullBusy ? 'Detecting...' : 'Refresh Statuses'"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Right Main Content Area -->
+    <div class="flex-1 flex flex-col overflow-hidden bg-gh-canvas">
+      <!-- 1. AI PROFILES DIRECTORY TABLE (CLEAN SINGLE-ROW DIRECTORY + MODAL INSPECTOR) -->
+      <div x-show="aiSubView==='config'" class="flex-1 flex flex-col overflow-hidden">
+        <div class="px-5 py-3 bg-gh-panel border-b border-gh-border flex items-center justify-between flex-wrap gap-3 shrink-0">
+          <div>
+            <div class="flex items-center space-x-2">
+              <span class="text-sm font-extrabold text-white tracking-wider uppercase">EDGE AI &amp; ML PROFILES DIRECTORY</span>
+              <span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/35 text-gh-purple text-[10.5px] font-bold uppercase"
+                x-text="`${(state.ai_models || []).length} PROFILE(S)`"></span>
+            </div>
+            <div class="text-[11px] text-gh-muted mt-0.5">Callable from Native Dlang Function Blocks via <code class="text-gh-purple">ai.ask('&lt;name&gt;', ...)</code> or <code class="text-gh-purple">ml.anomalyScore('&lt;name&gt;', ...)</code></div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <input x-model="filter" placeholder="Filter AI profiles..." class="inp py-1 px-3 text-xs w-56">
+            <button x-show="canEdit()"
+              @click="selAi=''; aiForm={name:'', original_name:'', engine_type:selAiEngine, endpoint:'http://127.0.0.1:11434', model_id:'llama3.2', api_key:'', system_prompt:'', tool_family:'NONE', watch_globals:'', output_global:'NONE'}; aiModalOpen=true"
+              class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition">
+              + Add AI Profile
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-5">
+          <div class="border border-gh-steel rounded-2xl overflow-hidden bg-gh-panel shadow-xl">
+            <table id="ai-profiles-directory-table" class="w-full text-left border-collapse">
+              <thead class="bg-[#080c12] text-gh-muted text-[10px] tracking-wider uppercase border-b border-gh-border">
+                <tr>
+                  <th class="py-3 px-4 w-[24%]">AI Profile &amp; Summary</th>
+                  <th class="py-3 px-4 w-[22%]">Engine &amp; Model Tag</th>
+                  <th class="py-3 px-4 w-[20%]">Status &amp; RAM Sizing</th>
+                  <th class="py-3 px-4 w-[18%]">Bindings &amp; Tools</th>
+                  <th class="py-3 px-4 w-[16%] text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gh-border/60">
+                <template x-for="m in state.ai_models.filter(x => !filter || x.name.toLowerCase().includes(filter.toLowerCase()) || (m.system_prompt||'').toLowerCase().includes(filter.toLowerCase()))" :key="m.name">
+                  <tr @click="selectAi(m)" :class="selAi===m.name ? 'bg-purple-500/[0.06]' : 'hover:bg-white/[0.02]'" class="transition cursor-pointer">
+                    <td class="py-3 px-4 align-middle">
+                      <div class="flex items-center space-x-2">
+                        <span class="w-2 h-2 rounded-full shrink-0"
+                          :class="getProfileHealth(m).level==='ok' ? 'bg-gh-green shadow-[0_0_6px_#3fb950]' : (getProfileHealth(m).level==='warn' ? 'bg-gh-amber' : 'bg-gh-coral')"></span>
+                        <span class="font-extrabold text-xs text-gh-purple font-mono" x-text="`ai.${m.name}`"></span>
+                      </div>
+                      <div class="text-[10.5px] text-gh-muted truncate max-w-[260px] mt-0.5 pl-4" x-text="m.system_prompt || 'Edge AI / ML inference profile'"></div>
+                    </td>
+                    <td class="py-3 px-4 align-middle">
+                      <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                        <span class="px-2 py-0.5 rounded bg-[#04070b] border border-gh-border text-[10px] font-bold text-gh-cyan" x-text="m.engine_type"></span>
+                        <span class="text-[11px] font-bold text-gh-amber font-mono truncate max-w-[160px]" x-text="m.model_id || 'default'"></span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 align-middle">
+                      <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                        <span :class="getProfileHealth(m).level==='ok' ? 'bg-emerald-500/15 text-gh-green border-emerald-500/30' : (getProfileHealth(m).level==='warn' ? 'bg-amber-500/15 text-gh-amber border-amber-500/30' : 'bg-red-500/20 text-gh-coral border-red-500/40')"
+                          class="text-[9.5px] px-2 py-0.5 rounded border font-bold"
+                          :title="getProfileHealth(m).text"
+                          x-text="getProfileHealth(m).badge"></span>
+                        <template x-if="m.sizing">
+                          <span :class="m.sizing.level==='ok' ? 'bg-emerald-500/15 text-gh-green border-emerald-500/30' : (m.sizing.level==='warn' ? 'bg-amber-500/15 text-gh-amber border-amber-500/30' : 'bg-red-500/20 text-gh-coral border-red-500/40')"
+                            class="text-[9.5px] px-2 py-0.5 rounded border font-bold"
+                            x-text="m.sizing.badge"></span>
+                        </template>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 align-middle">
+                      <div class="flex items-center space-x-1.5 flex-wrap gap-y-1 text-[10.5px]">
+                        <span x-show="m.watch_globals" class="px-1.5 py-0.5 rounded bg-[#04070b] border border-gh-border text-gh-cyan font-mono" x-text="`In: ${m.watch_globals}`"></span>
+                        <span x-show="m.output_global && m.output_global !== 'NONE'" class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-gh-amber font-mono" x-text="`Out: g.${m.output_global}`"></span>
+                        <span x-show="m.tool_family && m.tool_family !== 'NONE'" class="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-gh-green font-bold" x-text="`Tools: ${m.tool_family}`"></span>
+                      </div>
+                    </td>
+                    <td class="py-3 px-4 align-middle text-right">
+                      <div class="inline-flex items-center justify-end space-x-1.5">
+                        <button @click.stop="selectAi(m); aiModalOpen=true"
+                          class="px-2.5 py-1 rounded-lg bg-[#04070b] border border-gh-border hover:border-gh-purple text-gh-text font-bold text-[10.5px] transition">
+                          ⚙ Configure
+                        </button>
+                        <button @click.stop="selectAi(m); aiSubView='sandbox'"
+                          class="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-gh-cyan hover:bg-blue-500/25 font-bold text-[10.5px] transition">
+                          &#9654; Sandbox
+                        </button>
+                        <button x-show="canEdit()" @click.stop="apiPost('/api/ai/delete', {name: m.name})"
+                          class="px-2 py-1 rounded-lg bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral font-bold text-[10.5px] transition">
+                          Del
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+  <!-- 2. AI & ML ENGINES MARKETPLACE (EXACT PACKAGES-TAB CLEAN LAYOUT) -->
+  <div x-show="aiSubView==='engines'" class="flex-1 flex flex-col overflow-hidden p-4 space-y-3">
+    <!-- Search & Category Filters (Packages-Tab Pill Bar) -->
+    <div class="bg-gh-panel border border-gh-steel rounded-xl p-3 space-y-2.5 shrink-0">
+      <div class="flex items-center justify-between gap-3">
+        <input x-model="aiStoreSearch" type="text" placeholder="Search AI engines by library, package, daemon, model preset, or architecture..." class="inp flex-1">
+        <button @click="refreshAiStatuses()" :disabled="aiPullBusy" class="px-3 py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-accent text-xs font-bold text-gh-cyan shrink-0 flex items-center space-x-1.5">
+          <span :class="aiPullBusy && 'animate-spin'">&#8635;</span>
+          <span x-text="aiPullBusy ? 'Detecting...' : 'Verify All Engines'"></span>
+        </button>
+        <span class="text-[11px] text-gh-muted font-bold shrink-0" x-text="`${filteredAiEngines().length} / ${aiCatalog.length} Engines`"></span>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <template x-for="c in ['ALL', 'INSTALLED', 'NATIVE ML & HAL', 'VOICE & AUDIO', 'LLM DISPATCH']" :key="c">
+          <button @click="aiStoreCat=c" :class="aiStoreCat===c ? 'border-gh-accent text-gh-cyan font-bold' : 'border-transparent text-gh-muted'" class="sub-tab-blue px-2.5 py-1 rounded border text-[10px]" x-text="c"></button>
+        </template>
+      </div>
+    </div>
+
+    <!-- Status Notice Banner -->
+    <div x-show="aiPullMsg" class="p-2.5 rounded-lg bg-gh-inset border border-gh-border text-gh-green text-xs font-mono" x-text="aiPullMsg"></div>
+
+    <!-- Cards Scroll Area -->
+    <div class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+      <template x-for="item in filteredAiEngines()" :key="item.id">
+        <div :class="isAiEngineInstalled(item) ? 'border-gh-green bg-emerald-500/5' : 'border-gh-steel bg-gh-panel hover:border-gh-accent'" class="border rounded-xl px-4 py-3 flex items-center justify-between gap-4 transition">
+          <!-- Left Engine Icon Box -->
+          <div class="w-12 h-12 rounded-xl bg-gh-inset border border-gh-border flex items-center justify-center shrink-0 shadow-inner" x-html="aiEngineIconSvg(item)"></div>
+
+          <!-- Middle Engine Information -->
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center space-x-2 flex-wrap gap-y-1">
+              <span class="font-bold text-sm text-gh-text" x-text="item.name"></span>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-purple font-bold mono-code" x-text="item.id"></span>
+              <span class="text-[9.5px] px-2 py-0.5 rounded bg-blue-500/10 text-gh-cyan font-bold" x-text="item.cat"></span>
+
+              <!-- Real Version / Status Badges -->
+              <template x-if="item.type === 'native'">
+                <div class="inline-flex items-center space-x-1">
+                  <span x-show="isAiEngineInstalled(item)" class="text-[9.5px] px-2 py-0.5 rounded bg-emerald-500/20 text-gh-green border border-emerald-500/30 font-bold" x-text="getAiEngineStatus(item.id).badge || 'READY (NATIVE)'"></span>
+                  <span x-show="!isAiEngineInstalled(item)" class="text-[9.5px] px-2 py-0.5 rounded bg-red-500/15 text-gh-coral border border-red-500/30 font-bold">BINARY NOT FOUND</span>
+                </div>
+              </template>
+
+              <template x-if="item.type === 'daemon'">
+                <div class="inline-flex items-center space-x-1">
+                  <span x-show="getAiEngineStatus(item.id).daemon_running || getAiEngineStatus(item.id).installed" class="text-[9.5px] px-2 py-0.5 rounded bg-emerald-500/20 text-gh-green border border-emerald-500/30 font-bold" x-text="`ONLINE (PORT ${item.port})`"></span>
+                  <span x-show="!getAiEngineStatus(item.id).daemon_running && !getAiEngineStatus(item.id).installed" :class="getAiEngineStatus(item.id).badge === 'DAEMON OFFLINE' ? 'bg-amber-500/15 text-gh-amber border-amber-500/30' : 'bg-red-500/15 text-gh-coral border-red-500/30'" class="text-[9.5px] px-2 py-0.5 rounded border font-bold" x-text="getAiEngineStatus(item.id).badge || 'DAEMON OFFLINE'"></span>
+                </div>
+              </template>
+            </div>
+
+            <!-- Description -->
+            <div class="text-xs text-gh-muted leading-relaxed" x-text="item.desc"></div>
+
+            <!-- Architecture, Import & Detected Models Detail -->
+            <div class="flex items-center space-x-3 text-[11px] text-gh-muted flex-wrap gap-y-1">
+              <template x-if="item.importCode">
+                <span class="text-gh-purple mono-code font-bold" x-text="item.importCode.split('\n')[0]"></span>
+              </template>
+              <template x-if="item.endpoint">
+                <span class="mono-code text-gh-cyan" x-text="item.endpoint"></span>
+              </template>
+              <span class="text-gh-border hidden sm:inline">|</span>
+              <span class="text-gh-text" x-text="getAiEngineStatus(item.id).status_text"></span>
+              <template x-if="getAiEngineStatus(item.id).local_models && getAiEngineStatus(item.id).local_models.length">
+                <span class="text-gh-cyan font-bold truncate max-w-md" x-text="`Models: ${getAiEngineStatus(item.id).local_models.join(', ')}`"></span>
+              </template>
+            </div>
+          </div>
+
+          <!-- Right Action Buttons (Packages-Tab Style) -->
+          <div x-show="canEdit()" class="flex items-center space-x-2 shrink-0">
+            <!-- Native Dlang / System Binary Controls -->
+            <template x-if="item.type === 'native'">
+              <div class="flex items-center space-x-2">
+                <button @click="checkAiEngine(item)" :disabled="Boolean(aiBusyMap[item.id])"
+                  class="px-3 py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-green text-gh-green text-xs font-bold text-center min-w-[90px]"
+                  x-text="aiBusyMap[item.id] || 'Verify Binary'"></button>
+              </div>
+            </template>
+
+            <!-- Daemon Controls (Ollama / MindsDB) -->
+            <template x-if="item.type === 'daemon'">
+              <div class="flex items-center space-x-2">
+                <template x-if="item.id === 'OLLAMA_LLM'">
+                  <div class="flex items-center space-x-1.5">
+                    <select x-model="item._pullModel" class="inp py-1 px-2 text-xs font-bold text-gh-cyan w-32">
+                      <template x-for="p in item.presets" :key="p">
+                        <option :value="p" x-text="p"></option>
+                      </template>
+                    </select>
+                    <button @click="pullOllamaModel(item)" :disabled="Boolean(aiBusyMap[item.id]) || !isAiEngineInstalled(item)"
+                      class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold min-w-[85px]"
+                      x-text="aiBusyMap[item.id] || 'Pull'"></button>
+                    <button @click="checkAiEngine(item)" :disabled="Boolean(aiBusyMap[item.id])"
+                      class="px-2.5 py-1.5 rounded bg-gh-inset border border-gh-border hover:border-gh-accent text-gh-text text-xs"
+                      x-text="aiBusyMap[item.id] || 'Ping'"></button>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- 3. LIVE TEST SANDBOX: EDGE AI VOICE/TEXT TOOL DISPATCHER & AUTO-GENERATED JSON TOOL SCHEMAS -->
+  <div x-show="aiSubView==='sandbox'" class="flex-1 p-4 overflow-y-auto space-y-4">
+    <!-- Top Section: Interactive Voice / Text Command Dispatcher -->
+    <div class="bg-[#0c1017]/95 border border-gray-800/90 rounded-2xl p-5 shadow-lg space-y-4">
+      <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gh-border pb-3">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-green shadow-[0_0_8px_#3fb950]"></span>
+          <span class="font-bold text-sm text-gh-green uppercase tracking-wider">Edge AI // Voice &amp; Text Command Dispatcher</span>
+          <span class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-gh-purple text-[10px] font-bold mono-code"
+            x-text="`ai.${selAi || aiForm.name || 'alert_dispatcher'}`"></span>
+        </div>
+        <div class="flex items-center space-x-2 text-[11px] font-mono">
+          <span class="px-2 py-0.5 rounded bg-[#05080d] border border-gh-border text-gh-cyan font-bold"
+            x-text="`Callable Tools: ${getAiSandboxTools().length}`"></span>
+          <span class="px-2 py-0.5 rounded bg-[#05080d] border border-gh-border text-gh-amber font-bold"
+            x-text="aiLastTrace ? `Mode: ${aiLastTrace.engine_mode} (${aiLastTrace.latency_ms} ms)` : `Engine: ${selAiEngine || 'OLLAMA_LLM'}`"></span>
+        </div>
+      </div>
+
+      <!-- Quick Voice / Text Command Presets -->
+      <div class="space-y-1.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-gh-muted">Quick Operator &amp; Voice Command Presets</div>
+        <div class="flex flex-wrap gap-1.5 font-mono text-[11px]">
+          <button @click="dispatchAiToolCommand('Set target_temp_f to 75 and run thermostat_ctrl')"
+            class="px-2.5 py-1 rounded-lg bg-[#05080d] border border-gh-border hover:border-gh-green text-gh-green transition">
+            "Set target_temp_f to 75 and run thermostat_ctrl"
+          </button>
+          <button @click="dispatchAiToolCommand('Set target_temp_f to 70 and run thermostat_ctrl')"
+            class="px-2.5 py-1 rounded-lg bg-[#05080d] border border-gh-border hover:border-gh-cyan text-gh-cyan transition">
+            "Set target_temp_f to 70 and run thermostat_ctrl"
+          </button>
+          <button @click="dispatchAiToolCommand('Set the target temperature to 74 degrees and check the current sensor reading')"
+            class="px-2.5 py-1 rounded-lg bg-[#05080d] border border-gh-border hover:border-gh-purple text-gh-purple transition">
+            "Set target temperature to 74 degrees &amp; check sensor"
+          </button>
+          <button @click="dispatchAiToolCommand('Run serial_poller and thermostat_ctrl')"
+            class="px-2.5 py-1 rounded-lg bg-[#05080d] border border-gh-border hover:border-gh-amber text-gh-amber transition">
+            "Run serial_poller and thermostat_ctrl"
+          </button>
+        </div>
+      </div>
+
+      <!-- Command Input Box + Dispatch Action Bar -->
+      <div class="space-y-2">
+        <label class="lbl">Voice Transcript / Natural-Language Operator Command</label>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input x-model="aiTestPrompt"
+            @keydown.enter.prevent="dispatchAiToolCommand()"
+            placeholder="e.g. Set target_temp_f to 75 and run thermostat_ctrl"
+            class="inp flex-1 py-2 px-3 font-mono font-bold text-sm text-gh-text select-text">
+          <button id="btn-ai-dispatch"
+            @click="dispatchAiToolCommand()"
+            :disabled="aiDispatchBusy"
+            class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow flex items-center justify-center space-x-1.5 shrink-0 transition">
+            <span>&#9889;</span>
+            <span x-text="aiDispatchBusy ? 'Dispatching...' : 'Dispatch Tool Call'"></span>
+          </button>
+          <button @click="runAiSandbox('ask')"
+            class="px-3.5 py-2 rounded-xl bg-blue-600/20 border border-blue-500/40 hover:bg-blue-600/30 text-gh-cyan font-bold text-xs shrink-0 transition">
+            Raw Query (ai.ask)
+          </button>
+        </div>
+      </div>
+
+      <!-- Structured Tool-Call Execution Trace Cards -->
+      <template x-if="aiLastTrace && Array.isArray(aiLastTrace.tool_calls) && aiLastTrace.tool_calls.length > 0">
+        <div class="space-y-2.5 pt-1">
+          <div class="flex items-center justify-between text-[10.5px] font-mono">
+            <span class="font-bold text-gh-green uppercase tracking-wider"
+              x-text="`Executed Tool Calls (${aiLastTrace.tool_calls.length}) — Total Latency: ${aiLastTrace.latency_ms} ms`"></span>
+            <span class="text-gh-cyan font-bold" x-text="aiLastTrace.reply"></span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <template x-for="(tc, idx) in aiLastTrace.tool_calls" :key="idx">
+              <div class="rounded-xl border border-emerald-500/30 bg-[#05080d] p-3 font-mono text-xs space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold text-[11px]"
+                    x-text="tc.badge || `[TOOL_CALL -> ${tc.tool}]`"></span>
+                  <span class="text-[10.5px] text-gh-amber font-bold" x-text="`${tc.latency_ms} ms`"></span>
+                </div>
+                <div class="text-[10.5px] text-gh-muted">
+                  <span class="font-bold text-gh-purple">Args:</span>
+                  <span class="text-gh-text select-text" x-text="JSON.stringify(tc.arguments || {})"></span>
+                </div>
+                <div class="text-[10.5px] text-gh-muted">
+                  <span class="font-bold text-gh-cyan">Return Payload:</span>
+                  <span class="text-gh-green select-text break-all" x-text="typeof tc.output === 'object' ? JSON.stringify(tc.output) : String(tc.output || tc.stdout || 'OK')"></span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <!-- ML Feature Scoring Controls (When an IsolationForest / XGBoost Profile is selected) -->
+      <div x-show="['IFOREST_ML','IFORE_ANOMALY','XGBOOST_ML','TFT_FORECAST'].includes(selAiEngine)" class="pt-2 border-t border-gh-border space-y-2">
+        <label class="lbl">ML Feature Vector JSON (Or leave blank to score watched globals: <span class="text-gh-cyan" x-text="aiForm.watch_globals || 'temp_f,humidity,pressure_inhg'"></span>)</label>
+        <div class="flex flex-wrap gap-2">
+          <input x-model="aiTestFeatures" placeholder="e.g. [75.0, 40.0, 29.92]" class="inp flex-1 font-bold text-gh-cyan">
+          <button @click="runAiSandbox('learn')" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">+ Record Baseline (ai.learn)</button>
+          <button @click="runAiSandbox('score')" class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs">&#9654; Score Vector (ai.score)</button>
+        </div>
+      </div>
+
+      <!-- Raw Execution Trace Output -->
+      <div>
+        <label class="lbl">Full Dispatch &amp; Tool-Call Execution Trace JSON</label>
+        <pre class="inp p-3.5 bg-[#05080d] text-gh-green font-mono text-xs overflow-x-auto whitespace-pre-wrap select-text max-h-[240px]" x-text="aiSandboxResult"></pre>
+      </div>
+    </div>
+
+    <!-- Bottom Section: Auto-Generated OpenAI / Ollama JSON Tool Schemas (Live-Synced from Typed Function Blocks) -->
+    <div class="bg-[#0c1017]/95 border border-gray-800/90 rounded-2xl p-5 shadow-lg space-y-3">
+      <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gh-border pb-2.5">
+        <div>
+          <div class="font-bold text-xs text-gh-cyan uppercase tracking-wider">Auto-Generated OpenAI / Ollama JSON Tool Schemas (GET /api/ai/tools)</div>
+          <div class="text-[11px] text-gh-muted">Live-derived from Function Block docstrings and Typed Parameter Builder schemas (<span class="mono-code text-gh-purple">params_json</span> / <span class="mono-code text-gh-purple">params_spec</span>).</div>
+        </div>
+        <div class="flex items-center space-x-2">
+          <button @click="refreshAiSandboxTools()"
+            class="px-3 py-1 rounded-lg bg-[#05080d] border border-gh-border hover:border-gh-cyan text-gh-cyan text-xs font-bold font-mono transition">
+            &#8635; Sync Schemas
+          </button>
+          <button @click="aiRawJsonOpen = !aiRawJsonOpen"
+            class="px-3 py-1 rounded-lg bg-purple-500/15 border border-purple-500/40 hover:bg-purple-500/25 text-gh-purple text-xs font-bold font-mono transition"
+            x-text="aiRawJsonOpen ? 'Hide Raw JSON' : 'View Raw OpenAI JSON'"></button>
+        </div>
+      </div>
+
+      <!-- Tool Cards Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono">
+        <template x-for="t in getAiSandboxTools()" :key="t.function.name">
+          <div class="rounded-xl border border-gh-border bg-[#05080d] p-3.5 space-y-2 hover:border-gh-steel transition">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center space-x-2 min-w-0">
+                <span class="font-bold text-xs text-gh-green truncate" x-text="t.function.name"></span>
+                <span class="text-[9.5px] px-1.5 py-0.5 rounded border font-bold"
+                  :class="t.source==='FUNCTION_BLOCK' ? 'bg-purple-500/15 text-gh-purple border-purple-500/30' : 'bg-blue-500/15 text-gh-cyan border-blue-500/30'"
+                  x-text="t.source==='FUNCTION_BLOCK' ? `BLOCK • ${t.family}` : t.family"></span>
+              </div>
+              <button @click="dispatchAiToolCommand(t.source==='FUNCTION_BLOCK' ? `Run ${t.function.name}` : `Check current sensor reading`)"
+                class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 text-gh-green text-[10px] font-bold shrink-0">
+                &#9654; Invoke
+              </button>
+            </div>
+            <div class="text-[11px] text-gh-muted leading-snug" x-text="t.function.description"></div>
+            <div class="space-y-1 pt-1 border-t border-gh-border/60">
+              <div class="text-[9.5px] font-bold uppercase text-gh-muted">Typed Parameters (<span x-text="Object.keys((t.function.parameters && t.function.parameters.properties) || {}).length"></span>)</div>
+              <template x-if="Object.keys((t.function.parameters && t.function.parameters.properties) || {}).length === 0">
+                <div class="text-[10px] text-gh-muted italic">No required arguments (zero-arg callable block)</div>
+              </template>
+              <template x-for="[pName, pSpec] in Object.entries((t.function.parameters && t.function.parameters.properties) || {})" :key="pName">
+                <div class="text-[10.5px] flex items-start justify-between gap-2 bg-[#090d14] px-2 py-1 rounded border border-gh-border/50">
+                  <div>
+                    <span class="font-bold text-gh-cyan" x-text="pName"></span>
+                    <span class="text-gh-purple text-[9.5px]" x-text="`(${pSpec.type})`"></span>
+                    <span x-show="pSpec.default !== undefined && pSpec.default !== ''" class="text-gh-amber text-[9.5px]" x-text="`= ${pSpec.default}`"></span>
+                    <div class="text-[9.5px] text-gh-muted" x-text="pSpec.description"></div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Expandable Raw OpenAI / Ollama Tools JSON Schema -->
+      <div x-show="aiRawJsonOpen" class="pt-2">
+        <pre class="inp p-3.5 bg-[#05080d] text-gh-cyan font-mono text-xs overflow-x-auto whitespace-pre-wrap select-text max-h-[320px]"
+          x-text="JSON.stringify(getAiSandboxTools(), null, 2)"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. BTOP HOST RESOURCE PROFILER & AI MODEL SIZING ADVISOR -->
+  <div x-show="aiSubView==='btop'" class="flex-1 overflow-y-auto p-4 space-y-4 font-mono">
+    <template x-if="state.host_btop">
+      <div class="space-y-4">
+        <!-- Top 4 Resource Gauges (CPU, RAM, Swap, Disk & Thermal) -->
+        <div class="grid grid-cols-4 gap-3">
+          <div class="bg-gh-panel border border-gh-steel rounded-xl p-3.5 space-y-2">
+            <div class="flex justify-between items-center text-xs"><span class="font-bold text-gh-cyan" x-text="`CPU (${state.host_btop.cpu_cores}C @ ${state.host_btop.cpu_mhz || 0} MHz)`"></span><span class="font-bold text-gh-text" x-text="`${state.host_btop.cpu_pct}%`"></span></div>
+            <div class="w-full h-2.5 bg-gh-inset rounded-full overflow-hidden border border-gh-border"><div class="h-full bg-gh-cyan transition-all duration-300" :style="`width:${state.host_btop.cpu_pct}%`"></div></div>
+            <div class="grid grid-cols-4 gap-1 pt-0.5">
+              <template x-for="(cp, idx) in (state.host_btop.core_pcts || [])" :key="idx">
+                <div class="h-1.5 bg-gh-inset rounded overflow-hidden" :title="`Core ${idx}: ${cp}%`"><div class="h-full bg-gh-cyan/80 transition-all duration-300" :style="`width:${cp}%`"></div></div>
+              </template>
+            </div>
+            <div class="text-[10px] text-gh-muted" x-text="`Load Avg: ${state.host_btop.load_avg}`"></div>
+          </div>
+
+          <div class="bg-gh-panel border border-gh-steel rounded-xl p-3.5 space-y-2">
+            <div class="flex justify-between items-center text-xs"><span class="font-bold text-gh-green">SYSTEM RAM</span><span class="font-bold text-gh-text" x-text="`${state.host_btop.ram_used_gb} / ${state.host_btop.ram_total_gb} GB`"></span></div>
+            <div class="w-full h-2.5 bg-gh-inset rounded-full overflow-hidden border border-gh-border"><div class="h-full bg-gh-green transition-all" :style="`width:${state.host_btop.ram_pct}%`"></div></div>
+            <div class="text-[10px] text-gh-muted" x-text="`Available for AI: ${state.host_btop.ram_avail_gb} GB (${100 - state.host_btop.ram_pct}% Free)`"></div>
+          </div>
+
+          <div class="bg-gh-panel border border-gh-steel rounded-xl p-3.5 space-y-2">
+            <div class="flex justify-between items-center text-xs"><span class="font-bold text-gh-amber">THERMAL &amp; SWAP</span><span class="font-bold" :class="(state.host_btop.temp_c||40) > 75 ? 'text-gh-coral' : 'text-gh-amber'" x-text="`${state.host_btop.temp_c || 42.0} °C`"></span></div>
+            <div class="w-full h-2.5 bg-gh-inset rounded-full overflow-hidden border border-gh-border"><div class="h-full transition-all duration-300" :class="(state.host_btop.temp_c||40) > 75 ? 'bg-gh-coral' : 'bg-gh-amber'" :style="`width:${Math.min(100, Math.round(state.host_btop.temp_c || 42))}%`"></div></div>
+            <div class="flex justify-between text-[10px] text-gh-muted"><span x-text="`Swap: ${state.host_btop.swap_used_gb}/${state.host_btop.swap_total_gb} GB (${state.host_btop.swap_pct||0}%)`"></span><span class="text-gh-cyan" x-text="`${state.host_btop.cpu_mhz || 0} MHz`"></span></div>
+          </div>
+
+          <div class="bg-gh-panel border border-gh-steel rounded-xl p-3.5 space-y-2">
+            <div class="flex justify-between items-center text-xs"><span class="font-bold text-gh-purple">STORAGE / SSD</span><span class="font-bold text-gh-text" x-text="`${state.host_btop.disk_used_gb} / ${state.host_btop.disk_total_gb} GB`"></span></div>
+            <div class="w-full h-2.5 bg-gh-inset rounded-full overflow-hidden border border-gh-border"><div class="h-full bg-gh-purple transition-all" :style="`width:${state.host_btop.disk_pct}%`"></div></div>
+            <div class="text-[10px] text-gh-muted" x-text="`Usage: ${state.host_btop.disk_pct}% | I/O: R ${state.host_btop.io_r_kbs||0} / W ${state.host_btop.io_w_kbs||0} KB/s`"></div>
+          </div>
+        </div>
+
+        <!-- AI Model Sizing Feasibility Matrix -->
+        <div class="border border-gh-steel rounded-xl overflow-hidden bg-gh-panel/40">
+          <div class="bg-gh-panel px-4 py-2.5 border-b border-gh-border flex justify-between items-center">
+            <span class="font-bold text-xs text-gh-amber uppercase">AI Model Parameter Sizing &amp; Hardware Feasibility Advisor</span>
+            <span class="text-[11px] text-gh-muted" x-text="`Evaluated against ${state.host_btop.ram_total_gb} GB Physical Host RAM`"></span>
+          </div>
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-gh-panel/60 text-gh-muted text-[10px] uppercase border-b border-gh-border">
+              <tr><th class="py-2 px-4">Reference Model</th><th class="py-2 px-3">Parameters</th><th class="py-2 px-3">Est. RAM Footprint (Q4)</th><th class="py-2 px-4">Host Feasibility Verdict</th></tr>
+            </thead>
+            <tbody class="divide-y divide-gh-border/50 text-xs">
+              <template x-for="sc in (state.host_btop.sizing_catalog || [])" :key="sc.model">
+                <tr class="hover:bg-gh-elevated/40">
+                  <td class="py-2 px-4 font-bold text-gh-cyan" x-text="sc.model"></td>
+                  <td class="py-2 px-3 text-gh-purple font-bold" x-text="sc.params"></td>
+                  <td class="py-2 px-3 text-gh-text" x-text="`~${sc.req_gb} GB`"></td>
+                  <td class="py-2 px-4">
+                    <span :class="sc.level==='ok' ? 'bg-emerald-500/15 text-gh-green border-emerald-500/30' : (sc.level==='warn' ? 'bg-amber-500/15 text-gh-amber border-amber-500/30' : 'bg-red-500/20 text-gh-coral border-red-500/40')" class="text-[10px] px-2.5 py-0.5 rounded border font-bold" x-text="sc.badge"></span>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+  </div>
+    </div>
+  </div>
+</div>

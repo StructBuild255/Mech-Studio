@@ -1,0 +1,15 @@
+#!/bin/sh
+# One-Time 6-Digit Magistrate Pairing PIN Generator (5 min TTL)
+set -eu
+
+if [ -x /usr/lib/mech/mech-studio/mech_studio_server ]; then
+    exec /usr/lib/mech/mech-studio/mech_studio_server --pair-pin "$@"
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "${SCRIPT_DIR}/../mech_studio_server" ]; then
+    exec "${SCRIPT_DIR}/../mech_studio_server" --pair-pin "$@"
+fi
+
+echo "[FATAL] mech_studio_server binary not found." >&2
+exit 1

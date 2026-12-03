@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  purge)
+    rm -rf /var/lib/mech/mech-studio
+    if [ ! -x /usr/lib/mech/mech-ethercat/libexec/apply-ethercat-conf ]; then
+      rm -f /etc/sudoers.d/mech-studio-ecat
+    fi
+    ;;
+esac
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+exit 0

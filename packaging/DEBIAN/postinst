@@ -1,0 +1,90 @@
+#!/bin/sh
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+IFS="$(printf ' \t\n')"
+set -e
+
+case "$1" in
+  configure)
+    STATE_DIR="/var/lib/mech/mech-studio"
+    STARTER_DB="/usr/share/mech/cartridges/studio-base.sqlite"
+    LIVE_DB="$STATE_DIR/mech_studio.sqlite"
+
+    if ! getent group mech >/dev/null 2>&1; then
+      groupadd --system mech || true
+    fi
+    if ! id -u mech-studio >/dev/null 2>&1; then
+      useradd --system --gid mech --home-dir "$STATE_DIR" --no-create-home --shell /usr/sbin/nologin mech-studio || true
+    fi
+    for grp in dialout gpio i2c plugdev lp comedi; do
+      if getent group "$grp" >/dev/null 2>&1; then
+        usermod -a -G "$grp" mech-studio >/dev/null 2>&1 || true
+      fi
+    done
+
+    if command -v udevadm >/dev/null 2>&1 && [ -d /run/udev ]; then
+      udevadm control --reload-rules >/dev/null 2>&1 || true
+      udevadm trigger --subsystem-match=ppdev --subsystem-match=comedi >/dev/null 2>&1 || true
+    fi
+
+    install -d -m 0750 -o mech-studio -g mech "$STATE_DIR"
+    install -d -m 0750 -o mech-studio -g mech "$STATE_DIR/hal_cache"
+    install -d -m 0700 -o mech-studio -g mech "$STATE_DIR/data"
+    install -d -m 0750 -o mech-studio -g mech /run/mech
+
+    # Stamp starter blueprint ONLY when no live DB exists AND no legacy /opt DB awaits migration
+    if [ ! -f "$LIVE_DB" ] && [ -f "$STARTER_DB" ] && [ ! -f "/opt/Mech-Studio/mech_studio.sqlite" ] && [ ! -f "/opt/MechStudio/mech_studio.sqlite" ]; then
+      install -m 0600 -o mech-studio -g mech "$STARTER_DB" "$LIVE_DB"
+    fi
+    chown -R mech-studio:mech "$STATE_DIR" /run/mech 2>/dev/null || true
+    chmod 0750 "$STATE_DIR" 2>/dev/null || true
+    if [ -f "$LIVE_DB" ]; then
+      chmod 0600 "$LIVE_DB" 2>/dev/null || true
+    fi
+    if [ -f "${LIVE_DB}-wal" ]; then
+      chmod 0600 "${LIVE_DB}-wal" 2>/dev/null || true
+    fi
+    if [ -f "${LIVE_DB}-shm" ]; then
+      chmod 0600 "${LIVE_DB}-shm" 2>/dev/null || true
+    fi
+    if [ -f "$STATE_DIR/.local_api_token" ]; then
+      chmod 0600 "$STATE_DIR/.local_api_token" 2>/dev/null || true
+    fi
+    if [ -f "$STATE_DIR/.bob_api_token" ]; then
+      chown mech-studio:mech "$STATE_DIR/.bob_api_token" 2>/dev/null || true
+      chmod 0640 "$STATE_DIR/.bob_api_token" 2>/dev/null || true
+    fi
+    if [ -f "$STATE_DIR/.agent_api_token" ]; then
+      chown mech-studio:mech "$STATE_DIR/.agent_api_token" 2>/dev/null || true
+      chmod 0640 "$STATE_DIR/.agent_api_token" 2>/dev/null || true
+    fi
+    if [ -f /etc/mech/studio.conf ]; then
+      chown root:mech /etc/mech/studio.conf 2>/dev/null || true
+      chmod 0640 /etc/mech/studio.conf 2>/dev/null || true
+    fi
+
+    if [ -d /etc/sudoers.d ]; then
+      SUDO_TMP="/etc/sudoers.d/.mech-studio-ecat.tmp.$$"
+      cat > "$SUDO_TMP" <<'EOF'
+# Scoped Mech-Studio Hardware Patchbay -> EtherCAT config & discovery rule (FHS v1.2)
+mech-studio ALL=(root) NOPASSWD: /usr/lib/mech/mech-ethercat/libexec/apply-ethercat-conf *
+mech-studio ALL=(root) NOPASSWD: /usr/lib/mech/mech-ethercat/mech-ethercat --discover-json
+EOF
+      chmod 0440 "$SUDO_TMP"
+      chown root:root "$SUDO_TMP" 2>/dev/null || true
+      if command -v visudo >/dev/null 2>&1 && visudo -cf "$SUDO_TMP" >/dev/null 2>&1; then
+        mv -f "$SUDO_TMP" /etc/sudoers.d/mech-studio-ecat
+      else
+        rm -f "$SUDO_TMP"
+        echo "[mech-studio] ERROR: visudo validation failed for /etc/sudoers.d/mech-studio-ecat" >&2
+        exit 1
+      fi
+    fi
+
+    if [ -d /run/systemd/system ]; then
+      systemctl daemon-reload >/dev/null 2>&1 || true
+      systemctl try-restart mech-studio.service >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+
+exit 0

@@ -1,0 +1,1651 @@
+<!-- 6B. NATIVE DLANG RAYLIB HMI BUILDER CENTER WORKBENCH -->
+<div x-show="activeTab==='hmi'"
+  @keydown.window="onHmiCanvasKey($event)"
+  @keydown.escape.window="hmiModalOpen=false; hmiCutListModalOpen=false"
+  x-cloak class="flex-1 flex flex-col overflow-hidden relative">
+
+  <!-- CUT-LIST / JOB QUEUE MANAGER & DEMO SEED MODAL -->
+  <div x-show="hmiCutListModalOpen" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono">
+    <div @click.outside="hmiCutListModalOpen=false" class="bg-gh-panel border-2 border-sky-500/60 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex justify-between items-center border-b border-gh-border px-5 py-3 bg-[#0b0f16] shrink-0 gap-3 flex-wrap">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#79c0ff]"></span>
+          <div>
+            <div class="font-bold text-gh-text text-sm uppercase">Cut-List &amp; Job Queue Manager (`job_table`)</div>
+            <div class="text-[10.5px] text-gh-muted">Synchronized live with `:12001` Operator HMI &amp; `QUEUE.*` GVL tags (`0.0001"` 4-decimal precision)</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button @click="loadSampleHmiQueue()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow">✦ Load Sample Cut-List</button>
+          <button @click="hmiCutListModalOpen=false" class="px-3 py-1.5 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">✕ Close [ESC]</button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4">
+        <!-- Row 1: Quick Preset Bar & Barcode Wedge -->
+        <div class="p-3 rounded-xl bg-gh-inset border border-gh-border space-y-2.5">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-[11px] font-bold text-gh-amber uppercase">Saved Barcode Presets &amp; Demo Batches</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button @click="scanHmiQueueBarcode('JOB-101')" class="px-2.5 py-1 rounded bg-sky-500/15 border border-sky-500/40 text-gh-cyan text-[11px] font-bold hover:bg-sky-500/25">Load JOB-101</button>
+              <button @click="scanHmiQueueBarcode('JOB-102')" class="px-2.5 py-1 rounded bg-purple-500/15 border border-purple-500/40 text-gh-purple text-[11px] font-bold hover:bg-purple-500/25">Load JOB-102</button>
+              <template x-for="pr in (hmiQueueData.presets || []).filter(p => p.job_code !== 'JOB-101' && p.job_code !== 'JOB-102')" :key="pr.job_code">
+                <button @click="scanHmiQueueBarcode(pr.job_code)" class="px-2.5 py-1 rounded bg-gh-panel border border-gh-border hover:border-gh-cyan text-gh-text text-[11px] font-bold" x-text="`Load ${pr.job_code} (${pr.item_count||0})`"></button>
+              </template>
+              <button @click="loadSampleHmiQueue()" class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green text-[11px] font-bold hover:bg-emerald-500/25">Load Sample Cut-List (0.0625")</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <input x-model="hmiBarcodeInput" autocomplete="off" spellcheck="false" @keydown.enter.prevent="scanHmiQueueBarcode(hmiBarcodeInput)" placeholder="Scan or enter barcode (e.g. JOB-101 or JOB-900:Upright@64.0625x4)" class="inp py-1.5 px-2.5 text-xs font-mono text-gh-cyan flex-1">
+            <button @click="scanHmiQueueBarcode(hmiBarcodeInput)" class="px-3.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shrink-0">▮▯ Scan / Load</button>
+          </div>
+        </div>
+
+        <!-- Row 2: Add Cut / Save Preset Human Form -->
+        <div class="p-3.5 rounded-xl bg-[#0b1018] border border-sky-500/40 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-bold text-gh-cyan uppercase">+ Add Cut Row or Save Barcode Preset</span>
+            <span class="text-[10.5px] text-gh-muted">Supports fractional-inch 4-decimal targets (e.g. `0.0625`, `64.0625`, `36.1875`)</span>
+          </div>
+          <div class="grid grid-cols-12 gap-2.5 items-end">
+            <div class="col-span-3">
+              <label class="lbl">Job Code</label>
+              <input x-model="hmiCutForm.job_code" autocomplete="off" spellcheck="false" placeholder="JOB-101" class="inp font-bold text-gh-amber uppercase">
+            </div>
+            <div class="col-span-4">
+              <label class="lbl">Part Name</label>
+              <input x-model="hmiCutForm.part_name" autocomplete="off" spellcheck="false" placeholder="Frame Upright" class="inp font-bold text-gh-text">
+            </div>
+            <div class="col-span-3">
+              <label class="lbl">Target Position</label>
+              <input type="number" step="0.0001" x-model.number="hmiCutForm.target_pos" autocomplete="off" placeholder="64.0625" class="inp font-bold text-gh-cyan">
+            </div>
+            <div class="col-span-2">
+              <label class="lbl">Qty</label>
+              <input type="number" min="1" step="1" x-model.number="hmiCutForm.qty_req" autocomplete="off" class="inp font-bold text-gh-green">
+            </div>
+          </div>
+          <div class="flex items-center justify-between flex-wrap gap-2 pt-1">
+            <div class="flex items-center gap-2">
+              <button @click="appendHmiCutRow()" class="px-3.5 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow">+ Add Cut to Queue</button>
+              <button @click="saveActiveQueueAsPreset()" class="px-3 py-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-gh-amber font-bold text-xs">★ Save Active Queue as Preset</button>
+            </div>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button @click="completeHmiQueueCut()" class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold hover:bg-emerald-500/25">✓ Complete Cut</button>
+              <button @click="nextHmiQueueRow()" class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border text-gh-cyan font-bold hover:border-gh-cyan">⏭ Next</button>
+              <button @click="clearHmiQueue('done')" class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border text-gh-muted font-bold hover:text-gh-text">Clear Done</button>
+              <button @click="clearHmiQueue('all')" class="px-2.5 py-1 rounded bg-red-500/15 border border-red-500/40 text-gh-coral font-bold hover:bg-red-500/25">Clear All</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: Live Queue Table -->
+        <div class="rounded-xl border border-gh-border overflow-hidden bg-[#070a10]">
+          <div class="px-3 py-2 bg-[#111824] border-b border-gh-border flex items-center justify-between text-xs">
+            <span class="font-bold text-gh-text uppercase" x-text="`Active Batch: ${hmiQueueData.job_code || 'NONE'} (${(hmiQueueData.items||[]).length} rows)`"></span>
+            <span class="font-bold text-gh-cyan" x-text="`Active Target: ${formatHmiCutPos(hmiQueueData.target_pos || 0)}`"></span>
+          </div>
+          <div class="divide-y divide-[#1c2533] max-h-64 overflow-y-auto">
+            <template x-if="!(hmiQueueData.items || []).length">
+              <div class="py-8 text-center text-xs text-gh-muted">
+                Queue is empty — click <strong class="text-gh-green">Load Sample Cut-List</strong> above or add a cut row.
+              </div>
+            </template>
+            <template x-for="(qr, qi) in (hmiQueueData.items || [])" :key="qr.id || qi">
+              <div class="grid grid-cols-12 gap-2 items-center px-3 py-2 text-xs"
+                :class="qr.status==='ACTIVE' ? 'bg-sky-500/15 border-l-4 border-l-sky-400 text-white font-bold' : (qr.status==='DONE' ? 'text-gh-muted' : 'text-gh-text')">
+                <div class="col-span-1 text-gh-muted" x-text="qr.seq_order || (qi + 1)"></div>
+                <div class="col-span-4 truncate" x-text="qr.part_name"></div>
+                <div class="col-span-2 text-right text-gh-cyan font-bold" x-text="formatHmiCutPos(qr.target_pos)"></div>
+                <div class="col-span-2 text-center" x-text="`${qr.qty_done||0} / ${qr.qty_req||1}`"></div>
+                <div class="col-span-1 text-center">
+                  <span class="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold uppercase"
+                    :class="qr.status==='ACTIVE' ? 'bg-sky-500/30 text-sky-200' : (qr.status==='DONE' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-gh-inset text-gh-muted')"
+                    x-text="qr.status || 'PENDING'"></span>
+                </div>
+                <div class="col-span-2 flex items-center justify-end gap-1">
+                  <button @click="selectHmiQueueRow(qr.id)" class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border hover:border-gh-cyan text-gh-cyan text-[10px] font-bold">Select</button>
+                  <button @click="deleteHmiQueueRow(qr.id)" class="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/25 text-gh-coral text-[10px] font-bold">✕</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE 1:1 HTML5 <CANVAS> HMI SIMULATOR & LIVE RAYLIB FRAMEBUFFER MODAL -->
+  <div x-show="hmiPreviewOpen" @keydown.escape.window="closeHmiPreview()" @resize.window="if(hmiPreviewOpen) updateHmiPreviewScale()" x-cloak class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 font-mono">
+    <div @click.outside="closeHmiPreview()" class="bg-gh-panel border-2 border-gh-accent rounded-2xl p-4 space-y-2.5 shadow-2xl w-[95vw] h-[94vh] max-w-[95vw] max-h-[94vh] flex flex-col overflow-hidden">
+      <div class="flex justify-between items-center border-b border-gh-border pb-2 gap-3 flex-wrap shrink-0">
+        <div class="flex items-center space-x-2">
+          <span class="w-2.5 h-2.5 rounded-full" :class="(state.hmi_telemetry?.running || hmiCfg().running) ? 'bg-gh-green shadow-[0_0_8px_#3fb950]' : 'bg-gh-cyan shadow-[0_0_8px_#79c0ff]'"></span>
+          <span class="font-bold text-gh-text text-xs uppercase" x-text="`1:1 Raylib HMI Preview // ${hmiCfg().title} (${hmiCfg().base_w}x${hmiCfg().base_h})`"></span>
+          <span x-show="hmiActiveZoneBadgeText()" class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-gh-purple text-[10px] font-bold" x-text="hmiActiveZoneBadgeText()"></span>
+        </div>
+        <div class="flex items-center space-x-2 flex-wrap">
+          <!-- Zoom / View Control Pill: [Fit] [100%] [-] [+] -->
+          <div class="flex items-center bg-[#0d1117] border border-gh-border rounded-md p-0.5 text-[10px] space-x-0.5">
+            <button @click="setHmiPreviewZoomMode('fit')"
+              :class="hmiPreviewZoomMode==='fit' ? 'bg-sky-500/20 border border-sky-400 text-sky-300 font-bold' : 'text-gh-muted hover:text-gh-text border border-transparent'"
+              class="px-2 py-0.5 rounded transition" title="Auto-Fit entire canvas to screen">Fit</button>
+            <button @click="setHmiPreviewZoomMode('100')"
+              :class="hmiPreviewZoomMode==='100' ? 'bg-sky-500/20 border border-sky-400 text-sky-300 font-bold' : 'text-gh-muted hover:text-gh-text border border-transparent'"
+              class="px-2 py-0.5 rounded transition" title="1:1 Native pixel size (100%)">100%</button>
+            <button @click="stepHmiPreviewZoom(-0.1)"
+              class="px-2 py-0.5 rounded text-gh-muted hover:text-gh-text hover:bg-white/5 transition font-bold" title="Zoom Out">−</button>
+            <button @click="stepHmiPreviewZoom(0.1)"
+              class="px-2 py-0.5 rounded text-gh-muted hover:text-gh-text hover:bg-white/5 transition font-bold" title="Zoom In">+</button>
+            <span class="px-1.5 text-[10px] text-sky-400 font-bold min-w-[38px] text-center" x-text="`${Math.round((hmiPreviewScale || 1) * 100)}%`"></span>
+          </div>
+          <div class="flex items-center bg-gh-inset border border-gh-border rounded p-0.5 text-[10px]">
+            <button @click="setHmiPreviewMode('live')"
+              :class="hmiPreviewMode==='live' ? 'bg-emerald-600 text-white font-bold' : 'text-gh-muted hover:text-gh-text'"
+              class="px-2.5 py-1 rounded transition flex items-center space-x-1">
+              <span>● Live Raylib Framebuffer</span>
+            </button>
+            <button @click="setHmiPreviewMode('sim')"
+              :class="hmiPreviewMode==='sim' ? 'bg-blue-600 text-white font-bold' : 'text-gh-muted hover:text-gh-text'"
+              class="px-2.5 py-1 rounded transition">
+              <span>◈ Interactive Canvas Simulator</span>
+            </button>
+          </div>
+          <button @click="closeHmiPreview()" class="px-3 py-1 rounded bg-red-500/20 border border-red-500/40 text-gh-coral text-xs font-bold hover:bg-red-500/30">✕ Close Preview [ESC]</button>
+        </div>
+      </div>
+      <div id="hmi-preview-viewport" class="flex-1 min-h-0 overflow-auto flex flex-col items-center justify-start bg-black rounded-lg p-3 relative">
+        <template x-if="hmiPreviewMode==='live' && hmiFrameAvailable && (state.hmi_telemetry?.running || hmiCfg().running)">
+          <div class="relative flex flex-col items-center">
+            <div :style="hmiPreviewSizerStyle()" class="relative flex justify-center items-start overflow-hidden shrink-0">
+              <img :src="hmiFrameUrl"
+                @mousedown="onHmiLiveFrameClick($event, false)"
+                @mousemove="if($event.buttons===1) onHmiLiveFrameClick($event, true)"
+                :style="hmiPreviewTransformStyle()"
+                class="border border-gh-steel rounded shadow-2xl cursor-pointer select-none block"
+                alt="Live Raylib Framebuffer" />
+            </div>
+            <div class="mt-1.5 text-[10px] text-gh-green font-mono shrink-0">Streaming pixel-exact hardware framebuffer from <code class="text-gh-cyan">/api/hmi/frame.png</code> (click widgets to interact)</div>
+          </div>
+        </template>
+        <div x-show="hmiPreviewMode==='sim' || !hmiFrameAvailable || !(state.hmi_telemetry?.running || hmiCfg().running)" class="flex flex-col items-center">
+          <div :style="hmiPreviewSizerStyle()" class="relative flex justify-center items-start overflow-hidden shrink-0">
+            <canvas id="hmi-sim-canvas" @mousedown="onHmiPreviewClick($event, false)" @mousemove="if($event.buttons===1) onHmiPreviewClick($event, true)" :style="hmiPreviewTransformStyle()" class="border border-gh-steel rounded shadow-2xl cursor-pointer block"></canvas>
+          </div>
+          <div class="mt-1.5 text-[10px] text-gh-muted font-mono shrink-0">
+            <span x-show="hmiPreviewMode==='live' && !(state.hmi_telemetry?.running || hmiCfg().running)" class="text-gh-amber mr-2">⚠ Physical Raylib runner is stopped — showing 1:1 Canvas Simulator fallback.</span>
+            <span>Interactive 1:1 Raylib Simulator (click buttons, spinners, toggles, HOA switches, or drag sliders)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT-CLICK / DOUBLE-CLICK [ESC] HMI WIDGET CONFIGURATION MODAL -->
+  <div x-show="hmiModalOpen && selHmiWidget()" x-cloak class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 font-mono">
+    <div @click.outside="hmiModalOpen=false" class="bg-gh-panel border-2 border-gh-steel rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="flex justify-between items-center border-b border-gh-border px-5 py-3 bg-[#0b0f16] shrink-0">
+        <div class="flex items-center space-x-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-gh-cyan shadow-[0_0_8px_#79c0ff]"></span>
+          <span class="font-bold text-gh-text text-sm uppercase">Widget Configuration &amp; Callbacks</span>
+          <span class="text-xs font-bold px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-gh-purple" x-text="selHmiWidget() ? `${selHmiWidget().id} // ${selHmiWidget().type}` : ''"></span>
+        </div>
+        <button @click="hmiModalOpen=false" class="px-3 py-1 rounded bg-gh-canvas border border-gh-border hover:border-gh-accent text-xs font-bold">Close [ESC]</button>
+      </div>
+
+      <template x-if="selHmiWidget()">
+        <div class="flex-1 overflow-y-auto p-5 space-y-4">
+          <!-- Quick Context Actions Bar -->
+          <div class="grid grid-cols-4 gap-2 pb-3 border-b border-gh-border">
+            <button @click="duplicateSelHmiWidget()" class="py-1.5 px-2.5 rounded bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 text-gh-amber font-bold text-xs transition flex items-center justify-center space-x-1"><span>⧉</span><span>Duplicate [Ctrl+D]</span></button>
+            <button @click="reorderHmiWidget('front')" class="py-1.5 px-2.5 rounded bg-purple-500/10 border border-purple-500/30 hover:bg-purple-500/20 text-gh-purple font-bold text-xs transition flex items-center justify-center space-x-1"><span>⮝</span><span>Bring to Front</span></button>
+            <button @click="reorderHmiWidget('back')" class="py-1.5 px-2.5 rounded bg-blue-500/10 border border-blue-500/30 hover:bg-blue-500/20 text-gh-cyan font-bold text-xs transition flex items-center justify-center space-x-1"><span>⮟</span><span>Send to Back</span></button>
+            <button @click="deleteHmiWidget(selHmiWidget().id); hmiModalOpen=false" class="py-1.5 px-2.5 rounded bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-gh-coral font-bold text-xs transition flex items-center justify-center space-x-1"><span>✕</span><span>Delete Widget [DEL]</span></button>
+          </div>
+
+          <!-- Section 1: Identity, Geometry & Base Appearance -->
+          <div class="grid grid-cols-12 gap-3">
+            <div class="col-span-4"><label class="lbl">Widget ID</label><input autocomplete="off" spellcheck="false" id="hmi-inspector-id-inp" :value="selHmiWidget().id" @input="renameSelectedWidget($event.target.value)" class="inp font-bold text-gh-cyan"></div>
+            <div class="col-span-4"><label class="lbl">Display Title / Label</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().label" @input="selHmiWidget().title = selHmiWidget().label; syncHmiCodeFromLayout()" class="inp font-bold text-gh-text"></div>
+            <div class="col-span-2"><label class="lbl">Unit</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().unit" @input="syncHmiCodeFromLayout()" placeholder="F, %, PSI" class="inp font-bold text-gh-amber"></div>
+            <div class="col-span-2"><label class="lbl">Base Color</label><input type="color" x-model="selHmiWidget().color" @input="syncHmiCodeFromLayout()" class="inp h-9 p-1"></div>
+
+            <div class="col-span-3"><label class="lbl">X Position (px)</label><input autocomplete="off" type="number" x-model.number="selHmiWidget().x" @input="syncHmiCodeFromLayout()" class="inp"></div>
+            <div class="col-span-3"><label class="lbl">Y Position (px)</label><input autocomplete="off" type="number" x-model.number="selHmiWidget().y" @input="syncHmiCodeFromLayout()" class="inp"></div>
+            <div class="col-span-3"><label class="lbl">Width (px)</label><input autocomplete="off" type="number" x-model.number="selHmiWidget().w" @input="syncHmiCodeFromLayout()" class="inp"></div>
+            <div class="col-span-3"><label class="lbl">Height (px)</label><input autocomplete="off" type="number" x-model.number="selHmiWidget().h" @input="syncHmiCodeFromLayout()" class="inp"></div>
+          </div>
+
+          <!-- Section 2: Independent Typography Controls (Title, Primary Value, Sub-Label) -->
+          <div class="p-3 rounded-xl bg-gh-inset border border-gh-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-gh-purple uppercase tracking-wider">Aa Independent Typography Sizing (Canvas + Raylib 1:1)</span>
+              <span class="text-[10px] text-gh-muted">Adjust header, live numeric value, and sub-label independently</span>
+            </div>
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="lbl">Title / Header Font (px)</label>
+                <input autocomplete="off" type="number" min="8" max="64"
+                  :value="hmiTitleFs(selHmiWidget())"
+                  @input="if(Number($event.target.value)>0){ selHmiWidget().title_font_size = Number($event.target.value); syncHmiCodeFromLayout(); }"
+                  class="inp font-bold text-gh-cyan">
+              </div>
+              <div>
+                <label class="lbl">Value / Readout Font (px)</label>
+                <input autocomplete="off" type="number" min="8" max="72"
+                  :value="hmiValueFs(selHmiWidget())"
+                  @input="if(Number($event.target.value)>0){ selHmiWidget().value_font_size = Number($event.target.value); syncHmiCodeFromLayout(); }"
+                  class="inp font-bold text-gh-green">
+              </div>
+              <div>
+                <label class="lbl">Sub-Label Font (px)</label>
+                <input autocomplete="off" type="number" min="8" max="48"
+                  :value="hmiSubFs(selHmiWidget())"
+                  @input="if(Number($event.target.value)>0){ selHmiWidget().sub_font_size = Number($event.target.value); syncHmiCodeFromLayout(); }"
+                  class="inp font-bold text-gh-amber">
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: PLC Global Variable Bindings & Scale Range -->
+          <div class="grid grid-cols-12 gap-3 p-3 rounded-xl bg-gh-inset border border-gh-border">
+            <div class="col-span-6">
+              <label class="lbl">Watch / Read Global (g.* or peer:*)</label>
+              <select :value="selHmiWidget().watch_global || ''" @change="onHmiWatchGlobalChange(selHmiWidget(), $event.target.value)" class="inp text-gh-cyan font-bold">
+                <option value="" :selected="!selHmiWidget().watch_global">-- Unbound --</option>
+                <optgroup label="User PLC Globals (g.*)">
+                  <template x-for="g in userGlobals()" :key="'hmi_wg_'+(g.family||'GENERAL')+'_'+g.name"><option :value="isHmiGlobalSelected(selHmiWidget().watch_global, g) && selHmiWidget().watch_global === g.name ? g.name : formatHmiGlobalValue(g)" :selected="isHmiGlobalSelected(selHmiWidget().watch_global, g)" x-text="formatHmiGlobalOption(g)"></option></template>
+                </optgroup>
+                <optgroup label="System Telemetry (g.sys_*)">
+                  <template x-for="sg in sysGlobals()" :key="'hmi_wsg_'+(sg.family||'GENERAL')+'_'+sg.name"><option :value="isHmiGlobalSelected(selHmiWidget().watch_global, sg) && selHmiWidget().watch_global === sg.name ? sg.name : formatHmiGlobalValue(sg)" :selected="isHmiGlobalSelected(selHmiWidget().watch_global, sg)" x-text="formatHmiGlobalOption(sg)"></option></template>
+                </optgroup>
+                <template x-for="pc in (peerCatalogs || [])" :key="'hmi_wg_peer_' + pc.name">
+                  <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                    <template x-for="pg in (pc.globals || [])" :key="'hmi_wgp_' + pc.name + '_' + pg.name">
+                      <option :value="`peer:${pc.name}:${pg.name}`" :selected="selHmiWidget().watch_global===`peer:${pc.name}:${pg.name}`" x-text="`peer:${pc.name}:${pg.name} (${pg.var_type || 'float'} • ${pg.access_scope || 'RO'})`"></option>
+                    </template>
+                  </optgroup>
+                </template>
+              </select>
+            </div>
+            <div class="col-span-6">
+              <label class="lbl">Write / Target Global (g.* or peer:*)</label>
+              <select :value="selHmiWidget().write_global || ''" @change="onHmiWriteGlobalChange(selHmiWidget(), $event.target.value)" class="inp text-gh-amber font-bold">
+                <option value="" :selected="!selHmiWidget().write_global">-- Unbound --</option>
+                <optgroup label="User PLC Globals (g.*)">
+                  <template x-for="g in userGlobals()" :key="'hmi_wrg_'+(g.family||'GENERAL')+'_'+g.name"><option :value="isHmiGlobalSelected(selHmiWidget().write_global, g) && selHmiWidget().write_global === g.name ? g.name : formatHmiGlobalValue(g)" :selected="isHmiGlobalSelected(selHmiWidget().write_global, g)" x-text="formatHmiGlobalOption(g)"></option></template>
+                </optgroup>
+                <optgroup label="System Telemetry (g.sys_*)">
+                  <template x-for="sg in sysGlobals()" :key="'hmi_wrsg_'+(sg.family||'GENERAL')+'_'+sg.name"><option :value="isHmiGlobalSelected(selHmiWidget().write_global, sg) && selHmiWidget().write_global === sg.name ? sg.name : formatHmiGlobalValue(sg)" :selected="isHmiGlobalSelected(selHmiWidget().write_global, sg)" x-text="formatHmiGlobalOption(sg)"></option></template>
+                </optgroup>
+                <template x-for="pc in (peerCatalogs || [])" :key="'hmi_wrg_peer_' + pc.name">
+                  <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                    <template x-for="pg in (pc.globals || []).filter(x => (x.access_scope || 'RW') === 'RW')" :key="'hmi_wrgp_' + pc.name + '_' + pg.name">
+                      <option :value="`peer:${pc.name}:${pg.name}`" :selected="selHmiWidget().write_global===`peer:${pc.name}:${pg.name}`" x-text="`peer:${pc.name}:${pg.name} (${pg.var_type || 'float'} • RW)`"></option>
+                    </template>
+                  </optgroup>
+                </template>
+              </select>
+            </div>
+
+            <div class="col-span-4"><label class="lbl">Scale Min Value</label><input autocomplete="off" type="number" step="any" x-model.number="selHmiWidget().min_val" @input="syncHmiCodeFromLayout()" class="inp text-gh-cyan font-bold"></div>
+            <div class="col-span-4"><label class="lbl">Scale Max Value</label><input autocomplete="off" type="number" step="any" x-model.number="selHmiWidget().max_val" @input="syncHmiCodeFromLayout()" class="inp text-gh-cyan font-bold"></div>
+            <div class="col-span-4"><label class="lbl">Fallback Warn Threshold</label><input autocomplete="off" type="number" step="any" x-model.number="selHmiWidget().warn_val" @input="syncHmiCodeFromLayout()" class="inp text-gh-amber font-bold"></div>
+
+            <div :class="(selHmiWidget().sub_label_mode || 'PCT') === 'CUSTOM' ? 'col-span-6' : 'col-span-12'">
+              <label class="lbl">Sub-Label / Left Readout Mode</label>
+              <select :value="selHmiWidget().sub_label_mode || 'PCT'" @change="selHmiWidget().sub_label_mode = $event.target.value; syncHmiCodeFromLayout()" class="inp text-gh-amber font-bold">
+                <option value="PCT">PCT — Percentage (0%–100%)</option>
+                <option value="CUSTOM">CUSTOM — Custom Sub-Label Text</option>
+                <option value="MIN_MAX">MIN_MAX — Range (min - max)</option>
+                <option value="HIDE">HIDE — Hide Left Readout</option>
+              </select>
+            </div>
+            <div x-show="(selHmiWidget().sub_label_mode || 'PCT') === 'CUSTOM'" class="col-span-6">
+              <label class="lbl">Custom Sub-Label Text</label>
+              <input autocomplete="off" spellcheck="false" x-model="selHmiWidget().sub_label_text" @input="syncHmiCodeFromLayout()" placeholder="e.g. TEMP, RH, inHg" class="inp text-gh-amber font-bold">
+            </div>
+          </div>
+
+          <!-- Section 4A: Multi-Zone Color Scales & Zone Entry Callbacks (Tank Bars, Progress Bars, Speed Dials) -->
+          <template x-if="['custom_tank_bar', 'gui_progress_bar', 'custom_speed_dial'].includes(selHmiWidget().type)">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-cyan-500/30 space-y-3">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <div class="text-xs font-bold text-gh-cyan uppercase">Multi-Zone Color Scales &amp; Zone Entry Triggers</div>
+                  <div class="text-[10px] text-gh-muted">Dynamically changes fill/border color and triggers a Function Block when live value enters a zone</div>
+                </div>
+                <div class="flex items-center space-x-1.5">
+                  <button @click="seedDefaultHmiZones(selHmiWidget())" class="px-2.5 py-1 rounded bg-purple-500/15 border border-purple-500/40 text-gh-purple text-[10px] font-bold hover:bg-purple-500/25">⚡ Preset 4-Band Zones</button>
+                  <button @click="addHmiWidgetZone(selHmiWidget())" class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green text-[10px] font-bold hover:bg-emerald-500/25">+ Add Zone</button>
+                </div>
+              </div>
+
+              <template x-if="!selHmiWidget().zones || selHmiWidget().zones.length === 0">
+                <div class="text-center py-3 text-[11px] text-gh-muted bg-gh-inset rounded border border-gh-border">
+                  No color zones configured yet. Click <span class="text-gh-purple font-bold">⚡ Preset 4-Band Zones</span> or <span class="text-gh-green font-bold">+ Add Zone</span> to define range bands.
+                </div>
+              </template>
+
+              <div x-show="selHmiWidget().zones && selHmiWidget().zones.length > 0" class="space-y-2">
+                <div class="grid grid-cols-12 gap-1.5 text-[9.5px] font-bold text-gh-muted uppercase px-1">
+                  <div class="col-span-2">Zone Label</div>
+                  <div class="col-span-2">Min</div>
+                  <div class="col-span-2">Max</div>
+                  <div class="col-span-1">Color</div>
+                  <div class="col-span-3">Trigger Block on Enter</div>
+                  <div class="col-span-2">Action Value</div>
+                </div>
+                <template x-for="(z, zi) in (selHmiWidget().zones || [])" :key="zi">
+                  <div class="grid grid-cols-12 gap-1.5 items-center bg-gh-inset p-1.5 rounded border border-gh-border">
+                    <div class="col-span-2">
+                      <input autocomplete="off" spellcheck="false" x-model="z.label" @input="syncHmiCodeFromLayout()" placeholder="OPTIMAL" class="inp py-1 px-1.5 text-[11px] font-bold">
+                    </div>
+                    <div class="col-span-2">
+                      <input autocomplete="off" type="number" step="any" x-model.number="z.min" @input="syncHmiCodeFromLayout()" class="inp py-1 px-1.5 text-[11px] text-gh-cyan font-bold">
+                    </div>
+                    <div class="col-span-2">
+                      <input autocomplete="off" type="number" step="any" x-model.number="z.max" @input="syncHmiCodeFromLayout()" class="inp py-1 px-1.5 text-[11px] text-gh-cyan font-bold">
+                    </div>
+                    <div class="col-span-1">
+                      <input type="color" x-model="z.color" @input="syncHmiCodeFromLayout()" class="inp h-7 p-0.5 w-full">
+                    </div>
+                    <div class="col-span-3">
+                      <select x-model="z.target_block" @change="syncHmiCodeFromLayout()" class="inp py-1 px-1.5 text-[11px] text-gh-green font-bold">
+                        <option value="">-- No Block --</option>
+                        <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="z.target_block===b.name" x-text="b.name"></option></template>
+                      </select>
+                    </div>
+                    <div class="col-span-2 flex items-center space-x-1">
+                      <input autocomplete="off" spellcheck="false" x-model="z.action_value" @input="syncHmiCodeFromLayout()" placeholder="VAL" class="inp py-1 px-1.5 text-[11px] text-gh-amber font-bold flex-1 min-w-0">
+                      <button @click="removeHmiWidgetZone(selHmiWidget(), zi)" title="Remove Zone" class="px-1.5 py-1 rounded bg-red-500/15 border border-red-500/30 text-gh-coral text-[10px] font-bold hover:bg-red-500/25 shrink-0">✕</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4B: Setpoint Spinner Separate Increment (+) & Decrement (-) Callbacks -->
+          <template x-if="selHmiWidget().type === 'gui_spinner'">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-purple-500/30 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-gh-purple uppercase">Setpoint Spinner Step &amp; Separate (+ / −) Function Triggers</span>
+                <span class="text-[10px] text-gh-muted">Clamps to [Min, Max], updates Write Global, and triggers directional block</span>
+              </div>
+              <div class="grid grid-cols-12 gap-3">
+                <div class="col-span-4">
+                  <label class="lbl">Step Increment / Decrement</label>
+                  <input autocomplete="off" type="number" step="any"
+                    :value="selHmiWidget().step_val ?? (Number(selHmiWidget().set_value) || 1)"
+                    @input="selHmiWidget().step_val = Number($event.target.value) || 1; selHmiWidget().set_value = String(selHmiWidget().step_val); syncHmiCodeFromLayout()"
+                    class="inp font-bold text-gh-cyan">
+                </div>
+                <div class="col-span-4">
+                  <label class="lbl">Fallback Block (Both +/-)</label>
+                  <select x-model="selHmiWidget().target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-muted font-bold">
+                    <option value="">-- None --</option>
+                    <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().target_block===b.name" x-text="b.name"></option></template>
+                  </select>
+                </div>
+                <div class="col-span-4">
+                  <label class="lbl">Action Mode</label>
+                  <input autocomplete="off" spellcheck="false" value="STEP_CLAMP (+/-)" disabled class="inp text-gh-purple font-bold opacity-75">
+                </div>
+
+                <!-- On Decrement (-) (Left Column) -->
+                <div class="col-span-6 p-2.5 rounded-lg bg-red-500/5 border border-red-500/30 space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-coral uppercase">- On Decrement (- Button Pressed)</div>
+                  <div>
+                    <label class="lbl">Decrement Target Function Block</label>
+                    <select x-model="selHmiWidget().dec_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-coral font-bold">
+                      <option value="">-- Use Fallback / None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().dec_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="lbl">Decrement Action Value (`action_val`)</label>
+                    <input autocomplete="off" spellcheck="false" x-model="selHmiWidget().dec_action_val" @input="syncHmiCodeFromLayout()" placeholder="e.g. DEC or -1" class="inp text-gh-coral font-bold">
+                  </div>
+                </div>
+
+                <!-- On Increment (+) (Right Column) -->
+                <div class="col-span-6 p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/30 space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-green uppercase">+ On Increment (+ Button Pressed)</div>
+                  <div>
+                    <label class="lbl">Increment Target Function Block</label>
+                    <select x-model="selHmiWidget().inc_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-green font-bold">
+                      <option value="">-- Use Fallback / None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().inc_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="lbl">Increment Action Value (`action_val`)</label>
+                    <input autocomplete="off" spellcheck="false" x-model="selHmiWidget().inc_action_val" @input="syncHmiCodeFromLayout()" placeholder="e.g. INC or +1" class="inp text-gh-green font-bold">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4C: Pushbuttons & 2-Step Commit Button -->
+          <template x-if="['gui_button', 'custom_commit_btn'].includes(selHmiWidget().type)">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-blue-500/30 space-y-2.5">
+              <div class="text-xs font-bold text-gh-cyan uppercase">Button Action &amp; Function Block Trigger</div>
+              <div class="grid grid-cols-12 gap-3">
+                <div class="col-span-4">
+                  <label class="lbl">Button Action Mode</label>
+                  <select :value="selHmiWidget().action_mode || selHmiWidget().set_mode || 'TOGGLE_BOOL'"
+                    @change="selHmiWidget().action_mode = $event.target.value; selHmiWidget().set_mode = $event.target.value; syncHmiCodeFromLayout()"
+                    class="inp text-gh-purple font-bold">
+                    <option value="WRITE_VALUE">WRITE_VALUE (Write Set Value)</option>
+                    <option value="TOGGLE_BOOL">TOGGLE_BOOL (Invert 0/1)</option>
+                    <option value="INCREMENT">INCREMENT (Add Set Value)</option>
+                    <option value="RUN_BLOCK_ONLY">RUN_BLOCK_ONLY (No Global Write)</option>
+                    <option value="SET_VALUE">SET_VALUE (Alias for WRITE_VALUE)</option>
+                    <option value="MOMENTARY_PRESS">MOMENTARY_PRESS</option>
+                  </select>
+                </div>
+                <div class="col-span-4">
+                  <label class="lbl">Action / Set Value (`set_value`)</label>
+                  <input autocomplete="off" spellcheck="false" x-model="selHmiWidget().set_value" @input="syncHmiCodeFromLayout()" placeholder="1" class="inp text-gh-amber font-bold">
+                </div>
+                <div class="col-span-4">
+                  <label class="lbl">Target Function Block</label>
+                  <select x-model="selHmiWidget().target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-green font-bold">
+                    <option value="">-- None --</option>
+                    <optgroup label="Local Function Blocks">
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().target_block===b.name" x-text="b.name"></option></template>
+                    </optgroup>
+                    <template x-for="pc in (peerCatalogs || [])" :key="'hmi_btn_peer_' + pc.name">
+                      <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                        <template x-for="pb in (pc.blocks || [])" :key="'hmi_btnp_' + pc.name + '_' + pb.name">
+                          <option :value="`peer:${pc.name}:${pb.name}`" :selected="selHmiWidget().target_block===`peer:${pc.name}:${pb.name}`" x-text="`peer:${pc.name}:${pb.name}`"></option>
+                        </template>
+                      </optgroup>
+                    </template>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4D: Toggle Switch / Maintained Pushbutton / Checkbox ON & OFF State Callbacks -->
+          <template x-if="['gui_toggle', 'gui_toggle_slider', 'gui_check_box', 'gui_latch_btn'].includes(selHmiWidget().type)">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-emerald-500/30 space-y-2.5">
+              <div class="text-xs font-bold text-gh-green uppercase">Toggle / Maintained ON &amp; OFF State Labels, Values, Colors &amp; Function Blocks</div>
+              <div class="grid grid-cols-2 gap-3">
+                <div class="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/30 space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-green uppercase">● ON State Configuration</div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div><label class="lbl">ON Label</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().on_label" @input="syncHmiCodeFromLayout()" placeholder="ON" class="inp text-gh-green font-bold"></div>
+                    <div><label class="lbl">ON Write Value</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().on_value" @input="syncHmiCodeFromLayout()" placeholder="1" class="inp text-gh-green font-bold"></div>
+                    <div><label class="lbl">ON Color</label><input type="color" x-model="selHmiWidget().on_color" @input="syncHmiCodeFromLayout()" class="inp h-9 p-1 w-full"></div>
+                  </div>
+                  <div>
+                    <label class="lbl">ON Target Function Block</label>
+                    <select x-model="selHmiWidget().on_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-green font-bold">
+                      <option value="">-- Use Fallback / None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().on_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-gh-inset border border-gh-border space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-muted uppercase">○ OFF State Configuration</div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div><label class="lbl">OFF Label</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().off_label" @input="syncHmiCodeFromLayout()" placeholder="OFF" class="inp text-gh-muted font-bold"></div>
+                    <div><label class="lbl">OFF Write Value</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().off_value" @input="syncHmiCodeFromLayout()" placeholder="0" class="inp text-gh-muted font-bold"></div>
+                    <div><label class="lbl">OFF Color</label><input type="color" x-model="selHmiWidget().off_color" @input="syncHmiCodeFromLayout()" class="inp h-9 p-1 w-full"></div>
+                  </div>
+                  <div>
+                    <label class="lbl">OFF Target Function Block</label>
+                    <select x-model="selHmiWidget().off_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-amber font-bold">
+                      <option value="">-- Use Fallback / None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().off_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4E: 3-Position H-O-A Switch Callbacks -->
+          <template x-if="selHmiWidget().type === 'custom_hoa_switch'">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-amber-500/30 space-y-2.5">
+              <div class="text-xs font-bold text-gh-amber uppercase">3-Position HAND / OFF / AUTO Action Values &amp; Target Blocks</div>
+              <div class="grid grid-cols-3 gap-3">
+                <div class="p-2.5 rounded-lg bg-amber-500/5 border border-amber-500/30 space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-amber uppercase">HAND Position</div>
+                  <div><label class="lbl">HAND Value</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().hand_val" @input="syncHmiCodeFromLayout()" placeholder="1" class="inp text-gh-amber font-bold"></div>
+                  <div>
+                    <label class="lbl">HAND Target Block</label>
+                    <select x-model="selHmiWidget().hand_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-amber font-bold">
+                      <option value="">-- None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().hand_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-gh-inset border border-gh-border space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-muted uppercase">OFF Position</div>
+                  <div><label class="lbl">OFF Value</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().off_val" @input="syncHmiCodeFromLayout()" placeholder="0" class="inp text-gh-muted font-bold"></div>
+                  <div>
+                    <label class="lbl">OFF Target Block</label>
+                    <select x-model="selHmiWidget().off_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-muted font-bold">
+                      <option value="">-- None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().off_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                </div>
+                <div class="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/30 space-y-2">
+                  <div class="text-[10.5px] font-bold text-gh-green uppercase">AUTO Position</div>
+                  <div><label class="lbl">AUTO Value</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().auto_val" @input="syncHmiCodeFromLayout()" placeholder="2" class="inp text-gh-green font-bold"></div>
+                  <div>
+                    <label class="lbl">AUTO Target Block</label>
+                    <select x-model="selHmiWidget().auto_target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-green font-bold">
+                      <option value="">-- None --</option>
+                      <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().auto_target_block===b.name" x-text="b.name"></option></template>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4F: Sparkline Trend Scope Settings -->
+          <template x-if="selHmiWidget().type === 'custom_sparkline'">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-purple-500/30 space-y-2.5">
+              <div class="text-xs font-bold text-gh-purple uppercase">Sparkline Trend Scope Settings</div>
+              <div class="grid grid-cols-12 gap-3 items-end">
+                <div class="col-span-6">
+                  <label class="lbl">Y-Axis Scaling Mode (`auto_scale_y`)</label>
+                  <label class="flex items-center space-x-2.5 px-3 py-2 rounded bg-gh-inset border border-gh-border cursor-pointer select-none">
+                    <input type="checkbox"
+                      :checked="selHmiWidget().auto_scale_y !== false && selHmiWidget().auto_scale_y !== 0 && selHmiWidget().auto_scale_y !== '0'"
+                      @change="selHmiWidget().auto_scale_y = $event.target.checked; syncHmiCodeFromLayout()"
+                      class="rounded border-gh-border bg-gh-canvas text-gh-purple focus:ring-0">
+                    <span class="text-xs font-bold text-gh-text">Auto-fit Y Axis to History Min/Max</span>
+                  </label>
+                </div>
+                <div class="col-span-3">
+                  <label class="lbl">Sample Window (`history_len`)</label>
+                  <input autocomplete="off" type="number" min="5" max="600" step="1"
+                    :value="selHmiWidget().history_len || 60"
+                    @input="selHmiWidget().history_len = Math.max(5, Math.min(600, Number($event.target.value) || 60)); syncHmiCodeFromLayout()"
+                    class="inp text-gh-cyan font-bold">
+                </div>
+                <div class="col-span-3">
+                  <label class="lbl">Line Width (`line_width`)</label>
+                  <input autocomplete="off" type="number" min="1" max="10" step="0.5"
+                    :value="selHmiWidget().line_width || 2.5"
+                    @input="selHmiWidget().line_width = Math.max(1, Math.min(10, Number($event.target.value) || 2.5)); syncHmiCodeFromLayout()"
+                    class="inp text-gh-purple font-bold">
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4F2: Cut-List / Job Queue Table (`job_table`) Settings & Live Queue Loader -->
+          <template x-if="['job_table', 'custom_job_table', 'table'].includes(selHmiWidget().type)">
+            <div class="p-3.5 rounded-xl bg-[#0b1018] border border-sky-500/40 space-y-3">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <div class="text-xs font-bold text-gh-cyan uppercase">ERP / Barcode Cut-List &amp; Job Queue Table (`job_table`)</div>
+                  <div class="text-[10px] text-gh-muted">Synchronized with <code class="text-gh-cyan">/api/queue</code> and <code class="text-gh-green">g.queue.*</code> (`active_id`, `target_pos`, `qty_req`, `qty_done`, `cmd_complete`)</div>
+                </div>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green text-[10px] font-bold"
+                  x-text="hmiQueueData.job_code ? `${hmiQueueData.job_code} • ${(hmiQueueData.items||[]).length} rows` : 'QUEUE EMPTY'"></span>
+              </div>
+
+              <div class="grid grid-cols-12 gap-3 items-end">
+                <div class="col-span-3">
+                  <label class="lbl">Target Units (`unit`)</label>
+                  <input autocomplete="off" spellcheck="false" x-model="selHmiWidget().unit" @input="syncHmiCodeFromLayout()" placeholder="in or mm" class="inp font-bold text-gh-amber">
+                </div>
+                <div class="col-span-5">
+                  <label class="lbl">Operator Footer Buttons (`show_controls`)</label>
+                  <label class="flex items-center space-x-2 px-3 py-2 rounded bg-gh-inset border border-gh-border cursor-pointer select-none">
+                    <input type="checkbox"
+                      :checked="selHmiWidget().show_controls !== false && selHmiWidget().show_controls !== 0 && selHmiWidget().show_controls !== '0'"
+                      @change="selHmiWidget().show_controls = $event.target.checked; syncHmiCodeFromLayout()"
+                      class="rounded border-gh-border bg-gh-canvas text-gh-green focus:ring-0">
+                    <span class="text-xs font-bold text-gh-text">Show COMPLETE CUT / NEXT Footer</span>
+                  </label>
+                </div>
+                <div class="col-span-4">
+                  <label class="lbl">Barcode Scanner (`barcode_scan`)</label>
+                  <label class="flex items-center space-x-2 px-3 py-2 rounded bg-gh-inset border border-gh-border cursor-pointer select-none">
+                    <input type="checkbox"
+                      :checked="selHmiWidget().barcode_scan !== false && selHmiWidget().barcode_scan !== 0 && selHmiWidget().barcode_scan !== '0'"
+                      @change="selHmiWidget().barcode_scan = $event.target.checked; syncHmiCodeFromLayout()"
+                      class="rounded border-gh-border bg-gh-canvas text-gh-cyan focus:ring-0">
+                    <span class="text-xs font-bold text-gh-text">USB Barcode Wedge</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="p-2.5 rounded-lg bg-gh-inset border border-gh-border space-y-2">
+                <div class="flex items-center justify-between text-[10.5px] flex-wrap gap-1.5">
+                  <span class="font-bold text-gh-amber uppercase">Quick Barcode / Cut-List Seeder</span>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button @click="loadSampleHmiQueue()" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/50 text-gh-green font-bold hover:bg-emerald-500/30">✦ Load Sample Cut-List</button>
+                    <button @click="hmiModalOpen=false; openHmiCutListModal()" class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber font-bold hover:bg-amber-500/25">⚙ Manage Cut-List / Add Preset</button>
+                    <button @click="scanHmiQueueBarcode('JOB-101')" class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-gh-cyan font-bold hover:bg-sky-500/25">Load JOB-101</button>
+                    <button @click="scanHmiQueueBarcode('JOB-102')" class="px-2 py-0.5 rounded bg-purple-500/15 border border-purple-500/40 text-gh-purple font-bold hover:bg-purple-500/25">Load JOB-102</button>
+                    <button @click="completeHmiQueueCut()" class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-gh-green font-bold hover:bg-emerald-500/25">✓ Complete Cut</button>
+                    <button @click="clearHmiQueue('all')" class="px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-gh-coral font-bold hover:bg-red-500/25">Clear</button>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <input x-model="hmiBarcodeInput" autocomplete="off" spellcheck="false" @keydown.enter.prevent="scanHmiQueueBarcode(hmiBarcodeInput)" placeholder="Scan or enter barcode (e.g. JOB-101 or JOB-900:Upright@64.0625x4)" class="inp py-1 px-2 text-xs font-mono text-gh-cyan flex-1">
+                  <button @click="scanHmiQueueBarcode(hmiBarcodeInput)" class="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shrink-0">Scan / Load</button>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <!-- Section 4G: Fallback Action & Block Trigger for Other Interactive Widgets -->
+          <template x-if="!['gui_spinner', 'gui_button', 'custom_commit_btn', 'gui_toggle', 'gui_toggle_slider', 'gui_check_box', 'custom_hoa_switch', 'custom_sparkline', 'job_table', 'custom_job_table', 'table'].includes(selHmiWidget().type)">
+            <div class="grid grid-cols-12 gap-3 p-3 rounded-xl bg-gh-inset border border-gh-border">
+              <div class="col-span-4">
+                <label class="lbl">Action Mode</label>
+                <select x-model="selHmiWidget().set_mode" @change="syncHmiCodeFromLayout()" class="inp text-gh-purple font-bold">
+                  <option value="TOGGLE_BOOL">TOGGLE_BOOL</option>
+                  <option value="SET_VALUE">SET_VALUE</option>
+                  <option value="MOMENTARY_PRESS">MOMENTARY_PRESS</option>
+                  <option value="SLIDER_SYNC">SLIDER_SYNC</option>
+                </select>
+              </div>
+              <div class="col-span-4"><label class="lbl">Action / Set Value</label><input autocomplete="off" spellcheck="false" x-model="selHmiWidget().set_value" @input="syncHmiCodeFromLayout()" class="inp font-bold"></div>
+              <div class="col-span-4">
+                <label class="lbl">Trigger Function Block</label>
+                <select x-model="selHmiWidget().target_block" @change="syncHmiCodeFromLayout()" class="inp text-gh-green font-bold">
+                  <option value="">-- None --</option>
+                  <optgroup label="Local Function Blocks">
+                    <template x-for="b in state.blocks" :key="b.name"><option :value="b.name" :selected="selHmiWidget().target_block===b.name" x-text="b.name"></option></template>
+                  </optgroup>
+                  <template x-for="pc in (peerCatalogs || [])" :key="'hmi_fb_peer_' + pc.name">
+                    <optgroup :label="`PEER: ${pc.name} (${pc.wg_ip || pc.ip})`">
+                      <template x-for="pb in (pc.blocks || [])" :key="'hmi_fbp_' + pc.name + '_' + pb.name">
+                        <option :value="`peer:${pc.name}:${pb.name}`" :selected="selHmiWidget().target_block===`peer:${pc.name}:${pb.name}`" x-text="`peer:${pc.name}:${pb.name}`"></option>
+                      </template>
+                    </optgroup>
+                  </template>
+                </select>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+
+      <!-- Modal Footer -->
+      <div class="flex justify-between items-center px-5 py-3 border-t border-gh-border bg-[#0b0f16] shrink-0">
+        <span class="text-[10.5px] text-gh-muted">Right-click or double-click any widget on the canvas to open this inspector</span>
+        <div class="flex items-center space-x-2">
+          <button @click="hmiModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-text font-bold text-xs">Done</button>
+          <button @click="saveHmi(); hmiModalOpen=false" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">Save HMI &amp; Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP SUB-TAB, SCREEN SIZE, ZOOM PILL, QUICK ALIGNMENT & MACRO CONTROLS BAR -->
+  <div class="bg-gh-panel border-b border-gh-border px-3 py-1.5 flex justify-between items-center shrink-0 flex-wrap gap-2 text-xs">
+    <div class="flex items-center space-x-1.5">
+      <button @click="hmiSubView='canvas'" :class="hmiSubView==='canvas' ? 'border-gh-accent text-gh-cyan font-bold' : 'border-transparent text-gh-muted'" class="sub-tab-blue px-3 py-1 rounded border text-xs">&#9632; Visual Canvas Builder</button>
+      <button @click="openHmiCodeView()" :class="hmiSubView==='code' ? 'border-gh-purple text-gh-purple font-bold' : 'border-transparent text-gh-muted'" class="sub-tab-purple px-3 py-1 rounded border text-xs">&#9670; Local HMI Code &amp; Config</button>
+      <button @click="openWebAppStudio()" :class="hmiSubView==='webapp' ? 'border-emerald-500 text-gh-green font-bold bg-emerald-500/10' : 'border-transparent text-gh-muted hover:text-gh-text'" class="px-3 py-1 rounded border text-xs flex items-center space-x-1">
+        <span>🌐 Web HMI &amp; HTML/CSS Server</span>
+        <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-gh-inset border border-gh-border text-gh-cyan" x-text="`:${webAppCfg().port || 12001}`"></span>
+      </button>
+
+      <!-- Quick Alignment & CAD Operations Toolbar -->
+      <div x-show="hmiSubView==='canvas'" class="flex items-center space-x-0.5 border-l border-gh-border pl-2 ml-1">
+        <button @click="if(selHmiWidget()) openHmiWidgetModal(selHmiWidget())" :disabled="!selHmiWidgetId" title="Open Widget Configuration Modal [Right-Click / Double-Click]" class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-gh-cyan hover:bg-cyan-500/25 disabled:opacity-30 text-[10.5px] font-bold mr-1">⚙ Attributes</button>
+        <button @click="hmiUndo()" :disabled="hmiUndoStack.length===0" title="Undo [Ctrl+Z]" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-text hover:text-white disabled:opacity-30 text-xs font-mono">↶</button>
+        <button @click="hmiRedo()" :disabled="hmiRedoStack.length===0" title="Redo [Ctrl+Y]" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-text hover:text-white disabled:opacity-30 text-xs font-mono">↷</button>
+        <button @click="duplicateSelHmiWidget()" :disabled="!selHmiWidgetId" title="Duplicate Widget [Ctrl+D]" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-amber hover:text-white disabled:opacity-30 text-[10px] font-bold font-mono">⧉</button>
+
+        <div class="w-px h-3.5 bg-gh-border mx-1"></div>
+
+        <button @click="alignHmiWidgets('left')" :disabled="!selHmiWidgetId" title="Align Left to Page Margin" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:border-gh-cyan disabled:opacity-30 text-xs font-mono">|⮜</button>
+        <button @click="alignHmiWidgets('center')" :disabled="!selHmiWidgetId" title="Align Center Horizontally" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:border-gh-cyan disabled:opacity-30 text-xs font-mono">|⮜⮞|</button>
+        <button @click="alignHmiWidgets('right')" :disabled="!selHmiWidgetId" title="Align Right to Page Margin" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:border-gh-cyan disabled:opacity-30 text-xs font-mono">⮞|</button>
+        <button @click="alignHmiWidgets('top')" :disabled="!selHmiWidgetId" title="Align Top" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:border-gh-cyan disabled:opacity-30 text-xs font-mono">⮝</button>
+        <button @click="alignHmiWidgets('middle')" :disabled="!selHmiWidgetId" title="Align Middle Vertically" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:border-gh-cyan disabled:opacity-30 text-xs font-mono">⮝⮟</button>
+        <button @click="alignHmiWidgets('bottom')" :disabled="!selHmiWidgetId" title="Align Bottom" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:border-gh-cyan disabled:opacity-30 text-xs font-mono">⮟</button>
+
+        <div class="w-px h-3.5 bg-gh-border mx-1"></div>
+
+        <button @click="reorderHmiWidget('front')" :disabled="!selHmiWidgetId" title="Bring to Front" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-purple hover:border-gh-purple disabled:opacity-30 text-[10px] font-bold">Front</button>
+        <button @click="reorderHmiWidget('back')" :disabled="!selHmiWidgetId" title="Send to Back" class="px-1.5 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-purple hover:border-gh-purple disabled:opacity-30 text-[10px] font-bold">Back</button>
+        <div class="w-px h-3.5 bg-gh-border mx-1"></div>
+        <button x-show="canEdit()" @click="addHmiWidget(hmiPalette.find(x => x.type==='job_table'))" title="Add Cut-List / Job Queue Table Widget (job_table)" class="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-gh-cyan hover:bg-sky-500/25 text-[10.5px] font-bold flex items-center space-x-1"><span>▦</span><span>+ Table</span></button>
+        <button x-show="canOperate()" @click="openHmiCutListModal()" title="Manage Cut-List, Add Precision Cut Presets &amp; Seed Demo Jobs" class="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber hover:bg-amber-500/25 text-[10.5px] font-bold flex items-center space-x-1 ml-1"><span>✦</span><span>Manage Cut-List / Seed Demo Jobs</span></button>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-2">
+      <select @change="setHmiResolution($event.target.value)" class="inp py-0.5 px-2 w-40 text-xs text-gh-amber font-bold">
+        <option value="800x480" :selected="Math.max(hmiCfg().base_w||0, hmiCfg().base_h||0)===800">800 x 480 (7" Touch)</option>
+        <option value="1024x600" :selected="Math.max(hmiCfg().base_w||0, hmiCfg().base_h||0)===1024">1024 x 600 (Tablet)</option>
+        <option value="1280x720" :selected="Math.max(hmiCfg().base_w||0, hmiCfg().base_h||0)===1280">1280 x 720 (HD 720p)</option>
+        <option value="1920x1080" :selected="Math.max(hmiCfg().base_w||0, hmiCfg().base_h||0)===1920 && Math.min(hmiCfg().base_w||0, hmiCfg().base_h||0)===1080">1920 x 1080 (1080p)</option>
+        <option value="1920x1200" :selected="Math.max(hmiCfg().base_w||0, hmiCfg().base_h||0)===1920 && Math.min(hmiCfg().base_w||0, hmiCfg().base_h||0)===1200">1920 x 1200 (FZ-G1 WUXGA)</option>
+      </select>
+
+      <!-- CAD Mouse-Wheel Zoom Pill -->
+      <div class="flex items-center bg-gh-inset border border-gh-border rounded px-1 py-0.5 space-x-1 text-[10px]">
+        <button @click="hmiZoom = Math.max(0.25, Math.round((hmiZoom - 0.1)*10)/10); drawHmiRulers()" class="px-1.5 text-gh-muted hover:text-white font-bold">−</button>
+        <span class="text-gh-cyan font-bold w-10 text-center font-mono" x-text="`${Math.round(hmiZoom*100)}%`"></span>
+        <button @click="hmiZoom = Math.min(2.0, Math.round((hmiZoom + 0.1)*10)/10); drawHmiRulers()" class="px-1.5 text-gh-muted hover:text-white font-bold">+</button>
+        <button @click="fitHmiZoom()" class="px-1.5 text-gh-amber hover:underline font-bold">Fit</button>
+      </div>
+
+      <label class="flex items-center space-x-1 text-[11px] text-gh-text cursor-pointer"><input type="checkbox" :checked="Boolean(hmiCfg().auto_scale)" @change="hmiCfg().auto_scale = $event.target.checked ? 1 : 0; syncHmiCodeFromLayout()"><span>Auto-Scale</span></label>
+      <label class="flex items-center space-x-1 text-[11px] text-gh-text cursor-pointer"><input type="checkbox" :checked="Boolean(hmiCfg().snap_grid)" @change="hmiCfg().snap_grid = $event.target.checked ? 1 : 0; hmiDirty = true"><span>Snap</span></label>
+
+      <!-- Display Orientation Configurator -->
+      <select x-model="hmiCfg().orientation" @change="onHmiOrientationChange($event.target.value)" title="Display Orientation (0°/90° Landscape, 180°/270° Vertical Portrait)" class="inp py-0.5 px-2 w-44 text-xs text-gh-purple font-bold">
+        <option value="NORMAL">0° Normal (Landscape)</option>
+        <option value="INVERTED">90° Inverted (Upside Down)</option>
+        <option value="LEFT">180° Vertical (Rotate Left)</option>
+        <option value="RIGHT">270° Vertical (Rotate Right)</option>
+      </select>
+
+      <!-- Target Screen / Monitor Selector -->
+      <select x-model.number="hmiCfg().target_monitor" @change="hmiCfg().target_monitor = Number($event.target.value) || 0; syncHmiToCode()" title="Target Physical Monitor on DISPLAY=:0" class="inp py-0.5 px-2 w-40 text-xs text-gh-cyan font-bold">
+        <template x-for="m in hmiMonitorList()" :key="m.index">
+          <option :value="m.index" :selected="Number(hmiCfg().target_monitor||0)===Number(m.index)" x-text="`Screen ${m.index}: ${m.name} (${m.res})`"></option>
+        </template>
+      </select>
+
+      <span :class="(state.hmi_telemetry?.running || hmiCfg().running) ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'" class="text-[10px] px-2 py-0.5 rounded border font-bold" x-text="state.hmi_telemetry?.status_badge || hmiCfg().status_badge || 'STOPPED'"></span>
+      <button x-show="canEdit() && hmiDirty" @click="resetHmiChanges()" title="Discard unsaved HMI changes and reload saved state" class="px-2 py-1 rounded bg-gh-inset border border-gh-border hover:border-gh-coral text-gh-muted hover:text-gh-coral font-bold text-xs">Reset</button>
+      <button @click="openHmiPreview()" class="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow">&#128065; Preview HMI</button>
+      <button x-show="canOperate()" @click="toggleHmiRun('toggle')" :class="(state.hmi_telemetry?.running || hmiCfg().running) ? 'bg-red-500/20 border border-red-500/40 text-gh-coral' : 'bg-blue-600 hover:bg-blue-500 text-white'" class="px-3 py-1 rounded font-bold text-xs shadow" x-text="(state.hmi_telemetry?.running || hmiCfg().running) ? '⏹ Stop HMI' : '↗ Launch HMI'"></button>
+      <button @click="openWebHmiBrowser(hmiActiveTab)" title="Open active HMI screen in a new browser tab" class="px-2.5 py-1 rounded bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/50 text-gh-cyan font-bold text-xs shadow flex items-center space-x-1">
+        <span>🌐 Open Screen</span>
+        <span class="font-mono text-[10px]" x-text="`(:${webAppCfg().port || 12001}) ↗`"></span>
+      </button>
+      <button x-show="canEdit()" @click="saveHmi(true)" class="px-3.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">Save Screen</button>
+    </div>
+  </div>
+
+  <!-- SUB-VIEW 1: TRUE-TO-RESOLUTION CAD ZOOMABLE CANVAS WITH SCREEN TAB BAR, 20px RULERS & PASTEBOARD -->
+  <div x-show="hmiSubView==='canvas'" class="flex-1 flex flex-col overflow-hidden relative select-none bg-[#07090d]">
+    <!-- Screen Tab Bar + Adjacent Primary Save Screen & Open Screen (:12001) Controls -->
+    <div class="bg-[#0b1018] border-b border-gh-border px-3 py-1.5 flex items-center gap-2 flex-wrap shrink-0 z-20 font-mono text-xs">
+      <span class="text-[10px] font-bold uppercase tracking-wider text-gh-muted shrink-0">Screens:</span>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <template x-for="(tname, idx) in hmiCfg().tabs" :key="'top_scr_'+idx">
+          <div :class="hmiActiveTab===idx
+              ? 'border-sky-400 bg-sky-500/20 text-gh-cyan font-extrabold shadow-[0_0_10px_rgba(56,189,248,0.2)]'
+              : 'border-gh-border bg-gh-inset text-gh-muted hover:text-gh-text hover:border-gh-steel'"
+            class="inline-flex items-center rounded-md border overflow-hidden transition">
+            <button @click="hmiActiveTab=idx"
+              @dblclick="startInlineRenameHmiTab(idx)"
+              :title="`${cleanHmiTabTitle(tname, idx)} — Click to select, double-click to rename`"
+              class="px-2.5 py-1 text-[11px] truncate max-w-[180px]"
+              x-text="`${idx + 1}: ${cleanHmiTabTitle(tname, idx)}`"></button>
+            <button x-show="canEdit() && (hmiCfg().tabs || []).length > 1"
+              @click.stop="deleteHmiTab(idx)"
+              :title="`Delete screen '${cleanHmiTabTitle(tname, idx)}'`"
+              class="px-1.5 py-1 text-gh-muted/70 hover:text-gh-coral hover:bg-red-500/15 border-l border-gh-border/60 text-[11px] font-bold">×</button>
+          </div>
+        </template>
+        <button x-show="canEdit()" @click="addHmiTab()" title="Add new HMI screen tab" class="px-2.5 py-1 rounded-md bg-gh-inset hover:bg-emerald-500/15 border border-gh-border hover:border-emerald-500/40 text-gh-green text-[11px] font-bold transition">+ Screen</button>
+      </div>
+
+      <div class="w-px h-4 bg-gh-border mx-1 shrink-0"></div>
+
+      <!-- Adjacent Primary Actions Right Next to Screen Tabs (No Cross-Monitor Mouse Drag!) -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button x-show="canEdit()" @click="saveHmi(true)" title="Save HMI Layout [Ctrl+S]" class="px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[11px] shadow flex items-center gap-1.5">
+          <span x-show="hmiDirty" class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>
+          <span>Save Screen</span>
+          <span class="text-[9.5px] opacity-80 font-normal">[Ctrl+S]</span>
+        </button>
+        <button @click="openWebHmiBrowser(hmiActiveTab)" :title="`Open '${hmiActiveTabName()}' directly on :${webAppCfg().port || 12001}?screen=${hmiActiveTab}`" class="px-3 py-1 rounded-md bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/60 text-gh-cyan font-extrabold text-[11px] shadow flex items-center gap-1">
+          <span>Open Screen</span>
+          <span x-text="`(:${webAppCfg().port || 12001})`"></span>
+          <span>↗</span>
+        </button>
+        <button x-show="selHmiWidget() && ['job_table','custom_job_table','table'].includes(selHmiWidget().type)"
+          @click="openHmiCutListModal()"
+          class="px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-gh-amber font-bold text-[11px] flex items-center gap-1">
+          <span>✦ Manage Cut-List / Seed Demo Jobs</span>
+          <span class="px-1.5 py-0.2 rounded bg-black/40 text-gh-cyan text-[10px]" x-text="`${(hmiQueueData.items||[]).length} rows`"></span>
+        </button>
+      </div>
+    </div>
+    <!-- Top 20px Ruler Row -->
+    <div class="h-5 flex bg-[#07090d] border-b border-[#21262d] z-20 shrink-0">
+      <button @click="fitHmiZoom()" title="Reset Pan &amp; Zoom (Fit) [Click Corner]" class="w-5 h-5 bg-[#0d1117] border-r border-[#21262d] flex items-center justify-center text-[10px] text-gh-cyan hover:bg-[#161b22] font-mono cursor-pointer">✛</button>
+      <canvas id="hmi-ruler-top" class="flex-1 h-5 block"></canvas>
+    </div>
+
+    <!-- Main Workspace with Left Ruler & Pasteboard Area -->
+    <div class="flex-1 flex overflow-hidden relative">
+      <!-- Left 20px Ruler Column -->
+      <div class="w-5 bg-[#07090d] border-r border-[#21262d] z-20 shrink-0">
+        <canvas id="hmi-ruler-left" class="w-5 h-full block"></canvas>
+      </div>
+
+      <!-- Outer Infinite CAD Workspace ("Pasteboard", dark #07090d) -->
+      <div id="hmi-viewport-wrap"
+        @dragover.prevent @drop.prevent="onHmiCanvasDrop($event)"
+        @wheel.prevent="onHmiWheelZoom($event)"
+        @mousedown="startHmiPan($event)"
+        @mousemove="onHmiPasteboardMouseMove($event)"
+        @mouseleave="onHmiPasteboardMouseLeave()"
+        @contextmenu.prevent
+        class="flex-1 overflow-hidden p-8 flex items-center justify-center bg-[#07090d] cursor-grab active:cursor-grabbing relative">
+
+        <!-- Actual HMI Screen Rectangle (Physical Panel with subtle bezel and drop shadow) -->
+        <div id="hmi-canvas-stage"
+          @dragover.prevent @drop.prevent.stop="onHmiCanvasDrop($event)"
+          @mousedown="if(!startHmiPan($event)) selHmiWidgetId=''"
+          :style="`width:${hmiCfg().base_w||1024}px; height:${hmiCfg().base_h||600}px; transform:translate(${hmiPanX}px, ${hmiPanY}px) scale(${hmiZoom}); transform-origin:center center; ${hmiStageBgStyle()}`"
+          class="relative border-2 border-[#3b4b66] rounded-xl shadow-[0_16px_50px_rgba(0,0,0,0.9),0_0_0_1px_rgba(255,255,255,0.06)] select-none shrink-0 overflow-hidden">
+
+          <!-- Optional Custom Background Image & Grid Overlay -->
+          <template x-if="hmiCfg().bg_image && hmiCfg().bg_style !== 'solid'">
+            <img :src="hmiCfg().bg_image" alt=""
+              :style="`opacity:${Math.max(0, Math.min(1, Number(hmiCfg().bg_opacity ?? 100) / 100))};`"
+              class="absolute inset-0 w-full h-full object-cover pointer-events-none select-none z-0">
+          </template>
+          <template x-if="hmiCfg().bg_image && ['blueprint','grid','image_grid'].includes(hmiCfg().bg_style || 'blueprint')">
+            <div class="absolute inset-0 pointer-events-none select-none z-[1]" :style="hmiGridOverlayStyle()"></div>
+          </template>
+
+          <!-- Simulated HMI Top Screen Navigation Bar (64px Touch Bar, Full-Width Equal Tabs) -->
+          <div class="absolute top-0 left-0 right-0 h-16 bg-[#161b22]/95 border-b-2 border-[#30363d] px-2 py-1.5 flex items-stretch gap-2 z-20 backdrop-blur">
+            <template x-for="(tname, idx) in hmiCfg().tabs" :key="idx">
+              <div @contextmenu.prevent.stop="renameHmiTab(idx)"
+                :class="hmiActiveTab===idx
+                  ? 'border-2 border-[#58a6ff] text-[#79c0ff] bg-[#242c38] shadow-[0_0_14px_rgba(88,166,255,0.32)]'
+                  : 'border border-[#30363d] text-gh-muted bg-[#0d1117] hover:text-gh-text hover:border-[#48566a]'"
+                class="flex-1 min-w-0 min-h-[48px] inline-flex items-stretch rounded-lg overflow-hidden transition">
+                <template x-if="hmiEditingTabIdx === idx">
+                  <input autocomplete="off" spellcheck="false" type="text"
+                    x-model="hmiEditingTabText"
+                    @click.stop
+                    @mousedown.stop
+                    @keydown.enter.prevent.stop="finishInlineRenameHmiTab(idx)"
+                    @keydown.escape.prevent.stop="cancelInlineRenameHmiTab()"
+                    @blur="finishInlineRenameHmiTab(idx)"
+                    class="w-full h-full px-2 bg-[#07090d] text-[#79c0ff] text-[15px] font-extrabold text-center outline-none border-none">
+                </template>
+                <template x-if="hmiEditingTabIdx !== idx">
+                  <button @click.stop="hmiActiveTab=idx"
+                    @dblclick.stop="startInlineRenameHmiTab(idx)"
+                    :title="`${cleanHmiTabTitle(tname, idx)} (Double-click to rename)`"
+                    class="flex-1 min-w-0 px-2.5 py-1 text-[15px] font-extrabold tracking-wide text-center truncate flex items-center justify-center"
+                    x-text="cleanHmiTabTitle(tname, idx)"></button>
+                </template>
+                <button x-show="canEdit() && (hmiCfg().tabs || []).length > 1 && hmiEditingTabIdx !== idx"
+                  @click.stop="deleteHmiTab(idx)"
+                  :title="`Delete screen tab '${cleanHmiTabTitle(tname, idx)}'`"
+                  class="hmi-tab-delete-btn px-2 text-gh-muted/70 hover:text-gh-coral hover:bg-red-500/15 border-l border-[#30363d]/60 text-[13px] font-extrabold transition flex items-center justify-center shrink-0">×</button>
+              </div>
+            </template>
+            <button x-show="canEdit()"
+              @click.stop="addHmiTab()"
+              title="Add new screen tab"
+              class="min-h-[48px] px-3.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-gh-green text-[13px] font-extrabold shrink-0 flex items-center justify-center transition">+ Tab</button>
+          </div>
+
+          <!-- Microsoft Publisher / CAD Smart Alignment Guides Overlay (HTML, not SVG: Alpine x-for <template> cannot live inside <svg>) -->
+          <div class="absolute inset-0 pointer-events-none z-30">
+            <template x-for="(g, gi) in hmiGuides" :key="gi">
+              <div class="absolute"
+                :style="g.type === 'v'
+                  ? `left:${g.x}px; top:0; width:0; height:100%; border-left:1.2px dashed ${g.isCenter ? '#f778ba' : '#79c0ff'};`
+                  : `top:${g.y}px; left:0; height:0; width:100%; border-top:1.2px dashed ${g.isCenter ? '#f778ba' : '#79c0ff'};`"></div>
+            </template>
+          </div>
+
+          <!-- Floating CAD Coordinate Badge -->
+          <div x-show="hmiDragBadge && hmiDragBadge.visible"
+            :style="`left: ${hmiDragBadge.x}px; top: ${hmiDragBadge.y}px;`"
+            class="absolute z-50 pointer-events-none px-2 py-0.5 rounded bg-[#0d1117]/95 border border-[#58a6ff] text-[#79c0ff] text-[10px] font-mono font-bold shadow-[0_4px_12px_rgba(0,0,0,0.8)] whitespace-nowrap">
+            <span x-text="hmiDragBadge.text"></span>
+          </div>
+
+          <!-- Active Tab Widgets with Authentic Industrial Hardware Previews -->
+          <template x-for="w in hmiTabWidgets()" :key="w.id">
+            <div @mousedown.stop="startHmiMouseDrag($event, w, 'move')"
+              @contextmenu.prevent.stop="openHmiWidgetModal(w)"
+              @dblclick.stop="openHmiWidgetModal(w)"
+              @dragover.prevent @drop.prevent="onHmiWidgetDropGlobal($event, w)"
+              :style="`left:${w.x}px; top:${w.y}px; width:${w.w}px; height:${w.h}px; z-index:${['gui_group_box','gui_panel'].includes(w.type) ? 5 : (selHmiWidgetId===w.id ? 35 : 15)};`"
+              :class="selHmiWidgetId===w.id ? 'ring-2 ring-[#58a6ff] ring-offset-1 ring-offset-[#07090d]' : ''"
+              class="hmi-widget-item absolute select-none cursor-move">
+
+              <!-- 1. Pushbutton -->
+              <template x-if="w.type==='gui_button'">
+                <div class="w-full h-full rounded-lg p-1 bg-gradient-to-b from-[#21262d] to-[#14181f] border border-[#3b4b66] shadow-[inset_0_1px_1px_rgba(255,255,255,0.1),0_4px_10px_rgba(0,0,0,0.6)] flex flex-col justify-between items-center relative overflow-hidden group">
+                  <div class="w-16 h-1 rounded-full shrink-0 mt-0.5" :style="`background:${w.color||'#58a6ff'}; box-shadow: 0 0 8px ${w.color||'#58a6ff'};`"></div>
+                  <div class="w-full flex-1 mx-1 my-0.5 rounded bg-gradient-to-b from-[#2c3645] to-[#1a212b] border border-[#48566a] flex flex-col items-center justify-center px-2 py-0.5 shadow-inner">
+                    <span class="font-bold text-center uppercase tracking-wider text-gh-text select-none truncate w-full leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label"></span>
+                    <span class="font-mono text-gh-cyan truncate select-none mt-0.5 leading-none" :style="`font-size:${Math.max(8, hmiSubFs(w)-3)}px`" x-text="w.target_block ? `▶ ${w.target_block}` : (hmiReadGlobal(w) ? `g.${hmiReadGlobal(w)}` : 'PUSHBUTTON')"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 2. Toggle / Latch Switch -->
+              <template x-if="w.type==='gui_toggle' || w.type==='gui_toggle_slider'">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#30363d] p-2 flex items-center justify-between gap-2 shadow-lg">
+                  <div class="min-w-0 flex-1 flex flex-col justify-center">
+                    <span class="font-bold text-gh-text uppercase truncate select-none leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label"></span>
+                    <span class="font-mono text-gh-cyan truncate select-none leading-none mt-0.5" :style="`font-size:${Math.max(8, hmiSubFs(w)-3)}px`" x-text="hmiToggleSubText(w)"></span>
+                  </div>
+                  <div class="relative shrink-0 rounded-full border border-[#3b4b66] bg-[#07090d] shadow-inner p-0.5 flex items-center"
+                    :class="hmiIsToggleOn(w) ? 'justify-end' : 'justify-start'"
+                    :style="`width:${Math.max(54, Math.min(84, Math.round(w.w*0.35)))}px; height:${Math.max(26, Math.min(40, Math.round(w.h*0.56)))}px;`">
+                    <span x-show="hmiIsToggleOn(w)" class="font-mono font-bold text-emerald-400 mr-auto pl-2 select-none" :style="`font-size:${Math.max(8, hmiSubFs(w)-3)}px`">ON</span>
+                    <div class="rounded-full shadow-md border border-white/40 flex items-center justify-center shrink-0"
+                      :style="`width:${Math.max(20, Math.min(32, Math.round(w.h*0.44)))}px; height:${Math.max(20, Math.min(32, Math.round(w.h*0.44)))}px; background:${hmiIsToggleOn(w) ? (w.on_color||w.color||'#3fb950') : (w.off_color||'#48566a')}; box-shadow: 0 0 10px ${hmiIsToggleOn(w) ? (w.on_color||w.color||'#3fb950') : 'transparent'};`">
+                      <div class="w-1.5 h-1.5 rounded-full bg-white"></div>
+                    </div>
+                    <span x-show="!hmiIsToggleOn(w)" class="font-mono font-bold text-gh-muted ml-auto pr-2 select-none" :style="`font-size:${Math.max(8, hmiSubFs(w)-3)}px`">OFF</span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 2B. Maintained Pushbutton (Full-Face Beveled Illuminated Latching Pushbutton) -->
+              <template x-if="w.type==='gui_latch_btn'">
+                <div class="w-full h-full rounded-lg bg-[#0d1117] border p-1.5 flex flex-col justify-between gap-1.5 shadow-lg overflow-hidden"
+                  :style="`border-color:${hmiIsToggleOn(w) ? (w.on_color||'#10b981') : '#30363d'}; box-shadow:${hmiIsToggleOn(w) ? '0 0 14px '+(w.on_color||'#10b981')+'44' : '0 4px 12px rgba(0,0,0,0.6)'};`">
+                  <!-- Top Header with Widget Title & Bound Tag Badge -->
+                  <div class="px-1.5 py-0.5 bg-[#080b10] rounded border border-[#21262d] flex items-center justify-between gap-1.5 shrink-0">
+                    <span class="font-bold text-gh-text uppercase truncate select-none leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></span>
+                    <span class="font-mono text-gh-cyan truncate select-none leading-none shrink-0" :style="`font-size:${Math.max(8, hmiSubFs(w)-2)}px`" x-text="hmiToggleSubText(w)"></span>
+                  </div>
+                  <!-- Full-Width Beveled Illuminated Pushbutton Face Filling the Card -->
+                  <div class="w-full flex-1 rounded-md border-2 flex flex-col items-center justify-center px-2 py-1 relative overflow-hidden transition-all"
+                    :style="`background:${hmiIsToggleOn(w) ? (w.on_color||'#10b981') : (w.off_color||'#1e293b')}; border-color:${hmiIsToggleOn(w) ? '#ffffff66' : '#48566a'}; box-shadow:${hmiIsToggleOn(w) ? 'inset 0 2px 4px rgba(255,255,255,0.35), 0 0 16px '+(w.on_color||'#10b981')+'88' : 'inset 0 2px 3px rgba(255,255,255,0.1), inset 0 -2px 4px rgba(0,0,0,0.6)'};`">
+                    <span class="font-mono font-extrabold uppercase tracking-widest text-center select-none leading-none"
+                      :style="`font-size:${Math.max(13, hmiValueFs(w))}px; color:${hmiIsToggleOn(w) ? '#04130d' : '#e6edf3'}; text-shadow:${hmiIsToggleOn(w) ? '0 1px 0 rgba(255,255,255,0.4)' : '0 1px 2px rgba(0,0,0,0.8)'};`"
+                      x-text="hmiIsToggleOn(w) ? (w.on_label||'ON') : (w.off_label||'OFF')"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 3. Analog Slider Bar -->
+              <template x-if="['gui_slider_bar','gui_slider'].includes(w.type)">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#30363d] p-2.5 flex flex-col justify-between shadow-lg">
+                  <div class="flex justify-between items-center gap-2">
+                    <span class="font-bold text-gh-text uppercase truncate select-none min-w-0 flex-1 leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></span>
+                    <span class="px-2 py-0.5 rounded bg-[#090d12] border border-[#3b4b66] text-gh-cyan font-mono font-bold shrink-0 leading-none" :style="`font-size:${hmiValueFs(w)}px`" x-text="`${hmiLiveVal(w)}${w.unit ? ' '+w.unit : ''}`"></span>
+                  </div>
+                  <div class="relative w-full my-auto">
+                    <div class="w-full bg-[#07090d] border border-[#30363d] rounded-full h-2.5 relative shadow-inner overflow-hidden">
+                      <div class="h-full rounded-full" :style="`width:${Math.round(hmiWidgetPct(w)*100)}%; background:linear-gradient(90deg, ${hmiEffectiveColor(w)}88, ${hmiEffectiveColor(w)});`"></div>
+                    </div>
+                    <div class="rounded-full bg-gradient-to-b from-[#e6edf3] to-[#8b949e] border-2 border-[#58a6ff] absolute top-1/2 -translate-y-1/2 shadow-lg" :style="`width:16px; height:16px; left:calc(${Math.round(hmiWidgetPct(w)*100)}% - 8px);`"></div>
+                    <div class="flex justify-between font-mono text-gh-muted px-0.5 pt-1" :style="`font-size:${Math.max(7, hmiSubFs(w)-5)}px`">
+                      <span>| 0%</span><span>| 25%</span><span>| 50%</span><span>| 75%</span><span>| 100%</span>
+                    </div>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 4. Progress / Fill Bar -->
+              <template x-if="w.type==='gui_progress_bar'">
+                <div class="w-full h-full rounded-lg bg-[#0d1117] border border-[#30363d] p-2 flex flex-col justify-between shadow-lg relative overflow-hidden">
+                  <div class="flex justify-between items-center z-10">
+                    <span class="font-bold text-gh-text uppercase truncate select-none min-w-0 flex-1 leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></span>
+                    <span class="font-mono font-bold shrink-0 pl-2 leading-none" :style="`font-size:${hmiValueFs(w)}px; color:${hmiEffectiveColor(w)};`" x-text="`${hmiLiveVal(w)}${w.unit ? ' '+w.unit : ''}`"></span>
+                  </div>
+                  <div class="w-full bg-[#07090d] border border-[#21262d] rounded h-3.5 relative overflow-hidden shadow-inner my-auto">
+                    <div class="h-full rounded-sm transition-all duration-150" :style="`width:${Math.round(hmiWidgetPct(w)*100)}%; background:linear-gradient(90deg, ${hmiEffectiveColor(w)}88, ${hmiEffectiveColor(w)}); box-shadow: 0 0 10px ${hmiEffectiveColor(w)};`"></div>
+                  </div>
+                  <div class="flex justify-between items-center font-mono px-0.5" :style="`font-size:${hmiSubFs(w)}px`">
+                    <span class="text-gh-cyan font-bold truncate" x-show="(w.sub_label_mode||'PCT')!=='HIDE'" x-text="hmiSubLabelText(w)"></span>
+                    <span class="text-gh-muted ml-auto truncate" x-text="`${hmiLiveVal(w)} ${w.unit||''}`"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 5. Setpoint Spinner (-/+) -->
+              <template x-if="w.type==='gui_spinner'">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#3b4b66] flex flex-col overflow-hidden shadow-lg relative">
+                  <!-- Top Header Strip -->
+                  <div class="px-2 py-0.5 bg-[#0d1117] border-b border-[#21262d] flex items-center justify-between shrink-0">
+                    <span class="font-bold text-gh-muted uppercase tracking-wider truncate select-none leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></span>
+                    <span class="font-mono text-gh-cyan truncate ml-1 select-none leading-none" :style="`font-size:${Math.max(8, hmiSubFs(w)-2)}px`" x-text="hmiWriteGlobal(w) ? `g.${hmiWriteGlobal(w)}` : (hmiReadGlobal(w) ? `g.${hmiReadGlobal(w)}` : 'SETPOINT')"></span>
+                  </div>
+                  <!-- Recessed Buttons & Center Digital Readout Well -->
+                  <div class="flex-1 flex items-stretch p-1 gap-1 bg-[#11151c] min-h-0">
+                    <div class="w-11 rounded bg-gradient-to-b from-[#2c3645] to-[#161c24] border border-[#48566a] shadow-[inset_0_1px_1px_rgba(255,255,255,0.14),0_2px_4px_rgba(0,0,0,0.6)] active:bg-[#58a6ff]/25 active:border-[#58a6ff] flex items-center justify-center font-mono font-bold text-lg text-[#79c0ff] select-none shrink-0">−</div>
+                    <div class="flex-1 min-w-0 px-2 rounded bg-[#07090d] border border-[#21262d] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] flex items-center justify-center overflow-hidden">
+                      <span class="font-mono font-bold text-gh-text truncate select-none tracking-tight leading-none" :style="`font-size:${hmiValueFs(w)}px; color:${w.color||'#58a6ff'}; text-shadow: 0 0 8px ${w.color||'#58a6ff'}55;`" x-text="`${hmiDisplayVal(w)}${w.unit ? ' '+w.unit : ''}`"></span>
+                    </div>
+                    <div class="w-11 rounded bg-gradient-to-b from-[#2c3645] to-[#161c24] border border-[#48566a] shadow-[inset_0_1px_1px_rgba(255,255,255,0.14),0_2px_4px_rgba(0,0,0,0.6)] active:bg-[#58a6ff]/25 active:border-[#58a6ff] flex items-center justify-center font-mono font-bold text-lg text-[#79c0ff] select-none shrink-0">+</div>
+                  </div>
+                  <!-- Bottom 3px Setpoint Range Progress Bar -->
+                  <div class="h-[3px] w-full bg-[#07090d] border-t border-[#21262d] shrink-0 overflow-hidden">
+                    <div class="h-full transition-all duration-150" :style="`width:${Math.round(hmiWidgetPct(w)*100)}%; background:${w.color||'#58a6ff'}; box-shadow: 0 0 6px ${w.color||'#58a6ff'};`"></div>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 6. Vertical Tank / Silo -->
+              <template x-if="['custom_tank_bar','gui_tank','gui_level','gui_bar'].includes(w.type)">
+                <div class="w-full h-full rounded-xl bg-gradient-to-b from-[#1a202c] to-[#0d1117] border-2 p-2 flex flex-col justify-between relative overflow-hidden shadow-xl"
+                  :style="`border-color:${hmiEffectiveColor(w)};`">
+                  <!-- Dark Header Band -->
+                  <div class="z-10 bg-[#080b10] rounded px-2 py-1 border border-[#30363d] flex items-center justify-between gap-1 shrink-0 shadow-inner">
+                    <span class="font-bold text-gh-text uppercase truncate select-none leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></span>
+                    <template x-if="hmiActiveZone(w)">
+                      <span class="px-1.5 py-0.2 rounded border text-[8.5px] font-mono font-bold shrink-0"
+                        :style="`color:${hmiActiveZone(w).color}; border-color:${hmiActiveZone(w).color}88; background:${hmiActiveZone(w).color}22;`"
+                        x-text="hmiActiveZone(w).label || 'ZONE'"></span>
+                    </template>
+                    <span x-show="!hmiActiveZone(w) && hmiIsWarn(w)" class="px-1 py-0.2 rounded bg-red-500/20 border border-red-500/50 text-[8px] font-mono font-bold text-gh-coral shrink-0">WARN</span>
+                  </div>
+                  <!-- Inner Recessed Tank Well -->
+                  <div class="relative flex-1 w-full my-1.5 rounded-lg bg-[#07090d] border border-[#30363d] overflow-hidden flex shadow-inner">
+                    <div class="w-9 h-full flex flex-col justify-between py-1 text-[8px] font-mono text-gh-muted border-r border-[#21262d] select-none z-10 bg-[#0d1117]/80 px-0.5 relative">
+                      <template x-for="(tkVal, tki) in hmiScaleTicks(w)" :key="tki">
+                        <span class="truncate" x-text="`- ${tkVal}`"></span>
+                      </template>
+                      <!-- Colored Zone Bar Strips Along Left Scale -->
+                      <template x-for="(zt, zti) in hmiZoneTicks(w)" :key="zti">
+                        <div class="absolute right-0 w-1 pointer-events-none"
+                          :style="`bottom:${zt.bottomPct}%; height:${zt.heightPct}%; background:${zt.color};`"></div>
+                      </template>
+                    </div>
+                    <div class="flex-1 h-full relative overflow-hidden">
+                      <!-- Liquid Fill + 2px Bright Top Meniscus Line -->
+                      <div class="absolute bottom-0 left-0 right-0 transition-all duration-200"
+                        :style="`height:${Math.max(2, Math.round(hmiWidgetPct(w)*100))}%; background:linear-gradient(180deg, ${hmiEffectiveColor(w)}cc 0%, ${hmiEffectiveColor(w)}38 100%);`">
+                        <div class="w-full h-[2px]" :style="`background:#ffffff; box-shadow: 0 0 8px ${hmiEffectiveColor(w)};`"></div>
+                      </div>
+                      <!-- Colored Zone Boundary Ticks Along Tank Wall -->
+                      <template x-for="(zt, zti) in hmiZoneTicks(w)" :key="'b_'+zti">
+                        <div class="absolute left-0 right-0 border-t border-dashed z-20 pointer-events-none flex items-center justify-start pl-1"
+                          :style="`bottom:${zt.topPct}%; border-color:${zt.color}aa;`">
+                          <span class="text-[6.5px] font-mono font-bold px-0.5 rounded -mt-2 bg-[#07090d]/85"
+                            :style="`color:${zt.color};`"
+                            x-text="`${zt.label}:${zt.max}`"></span>
+                        </div>
+                      </template>
+                      <!-- Dashed Warning Threshold Line at warn_val -->
+                      <template x-if="hmiHasWarn(w) && (!w.zones || w.zones.length===0)">
+                        <div class="absolute left-0 right-0 border-t border-dashed border-[#ff7b72] z-20 pointer-events-none flex items-center justify-end pr-1"
+                          :style="`bottom:${Math.round(hmiWarnPct(w)*100)}%;`">
+                          <span class="text-[7px] font-mono font-bold text-[#ff7b72] bg-[#07090d]/85 px-0.5 rounded -mt-2.5" x-text="`W:${w.warn_val}`"></span>
+                        </div>
+                      </template>
+                      <!-- Graduated Scale Tick Marks (75%, 50%, 25%) Along Inner Right Edge -->
+                      <div class="absolute right-0 top-1/4 w-2.5 border-t border-[#6e7681]/80 z-10 pointer-events-none"><span class="absolute right-3 -top-1.5 text-[6.5px] font-mono text-gh-muted">75%</span></div>
+                      <div class="absolute right-0 top-2/4 w-3.5 border-t border-[#8b949e] z-10 pointer-events-none"><span class="absolute right-4 -top-1.5 text-[6.5px] font-mono text-gh-muted">50%</span></div>
+                      <div class="absolute right-0 top-3/4 w-2.5 border-t border-[#6e7681]/80 z-10 pointer-events-none"><span class="absolute right-3 -top-1.5 text-[6.5px] font-mono text-gh-muted">25%</span></div>
+                    </div>
+                  </div>
+                  <!-- Recessed Bottom Readout Pill -->
+                  <div class="z-10 bg-[#06080c] rounded-md px-2 py-1 border border-[#21262d] shadow-[inset_0_1px_4px_rgba(0,0,0,0.9)] flex justify-between items-center font-mono shrink-0 gap-1">
+                    <span class="font-bold truncate leading-none" :style="`font-size:${hmiSubFs(w)}px; color:${hmiEffectiveColor(w)};`" x-show="(w.sub_label_mode||'PCT')!=='HIDE'" x-text="hmiSubLabelText(w)"></span>
+                    <span class="text-gh-text font-bold truncate ml-auto leading-none" :style="`font-size:${hmiValueFs(w)}px`" x-text="`${hmiLiveVal(w)}${w.unit ? ' '+w.unit : ''}`"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 7. Status LED Annunciator (Double-Ring Metallic Bezel + Outer Glow Ring) -->
+              <template x-if="['custom_led','gui_led'].includes(w.type)">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#30363d] px-3 py-1.5 flex items-center space-x-3 shadow-lg overflow-hidden">
+                  <div class="rounded-full p-[3px] bg-gradient-to-br from-[#6e7681] via-[#30363d] to-[#161b22] border-2 border-[#8b949e]/70 shadow-md shrink-0 relative"
+                    :style="hmiIsLedOn(w) ? `box-shadow: 0 0 14px ${w.color||'#3fb950'}88, 0 0 4px ${w.color||'#3fb950'};` : ''">
+                    <div class="rounded-full p-[2px] bg-[#090d12] border border-[#48566a]">
+                      <div class="rounded-full flex items-center justify-center shrink-0 border border-white/30"
+                        :style="`width:${Math.max(18, Math.min(34, Math.round(w.h*0.42)))}px; height:${Math.max(18, Math.min(34, Math.round(w.h*0.42)))}px; background:${hmiIsLedOn(w) ? `radial-gradient(circle at 35% 35%, #ffffff 0%, ${w.color||'#3fb950'} 55%, #0d1117 100%)` : 'radial-gradient(circle at 35% 35%, #30363d 0%, #161b22 70%, #090d12 100%)'}; box-shadow:${hmiIsLedOn(w) ? `0 0 14px ${w.color||'#3fb950'}` : 'none'};`">
+                        <div class="w-1.5 h-1.5 rounded-full" :class="hmiIsLedOn(w) ? 'bg-white/80' : 'bg-white/20'"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="min-w-0 flex-1 overflow-hidden">
+                    <div class="font-bold text-gh-text uppercase truncate select-none leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></div>
+                    <div class="font-mono text-gh-cyan truncate select-none leading-none mt-0.5" :style="`font-size:${hmiSubFs(w)}px`" x-text="hmiReadGlobal(w) ? `g.${hmiReadGlobal(w)}` : 'STATUS LAMP'"></div>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 8. Digital Readout Box -->
+              <template x-if="['custom_readout','gui_readout','gui_status_readout'].includes(w.type)">
+                <div class="w-full h-full rounded-lg bg-[#07090d] border border-[#30363d] p-2 flex flex-col justify-between shadow-lg relative overflow-hidden" :style="`border-left: 4px solid ${hmiEffectiveColor(w)};`">
+                  <div class="flex justify-between items-center gap-1 border-b border-[#21262d] pb-1 shrink-0">
+                    <span class="font-bold text-gh-muted uppercase truncate select-none min-w-0 flex-1 leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || w.title"></span>
+                    <span class="font-mono shrink-0 leading-none" style="font-size: 10px; color: #38bdf8; font-family: monospace; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" x-text="hmiReadGlobal(w) ? `g.${hmiReadGlobal(w)}` : 'TELEMETRY'"></span>
+                  </div>
+                  <div class="flex-1 my-1 px-2 rounded bg-[#06090e] border border-[#21262d] shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] flex items-center justify-center overflow-hidden min-h-0">
+                    <span class="font-mono font-bold tracking-tight truncate leading-none text-center" :style="`color:${hmiEffectiveColor(w)}; font-size:${hmiValueFs(w)}px; text-shadow: 0 0 10px ${hmiEffectiveColor(w)}66;`" x-text="`${hmiDisplayVal(w)}${w.unit ? ' '+w.unit : ''}`"></span>
+                  </div>
+                  <div class="flex justify-between items-center font-mono text-gh-muted leading-none shrink-0" :style="`font-size:${Math.max(8, hmiSubFs(w)-1)}px`">
+                    <span class="truncate" x-show="(w.sub_label_mode||'PCT')!=='HIDE'" x-text="w.sub_label_text || hmiSubLabelText(w)"></span>
+                    <span class="ml-auto text-gh-cyan/80 truncate" x-text="w.unit || ''"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 9. Automotive Speed Dial (Outer Tick Marks + Min/Max Arc Labels) -->
+              <template x-if="['custom_speed_dial','gui_gauge'].includes(w.type)">
+                <div class="w-full h-full rounded-xl bg-gradient-to-b from-[#161b22] to-[#0a0d12] border border-[#30363d] p-2 flex flex-col items-center justify-between shadow-xl overflow-hidden">
+                  <svg viewBox="0 0 140 128" class="w-full flex-1 min-h-0 select-none">
+                    <circle cx="70" cy="64" r="57" fill="#07090d" stroke="#30363d" stroke-width="2"/>
+                    <circle cx="70" cy="64" r="53" fill="none" stroke="#21262d" stroke-width="1" stroke-dasharray="2 4"/>
+                    <circle cx="70" cy="64" r="45" fill="none" stroke="#161b22" stroke-width="8" stroke-dasharray="212 400" transform="rotate(135 70 64)"/>
+                    <circle cx="70" cy="64" r="45" fill="none" stroke="#d29922" stroke-opacity="0.4" stroke-width="8" stroke-dasharray="35 400" stroke-dashoffset="-141" transform="rotate(135 70 64)"/>
+                    <circle cx="70" cy="64" r="45" fill="none" stroke="#ff7b72" stroke-opacity="0.6" stroke-width="8" stroke-dasharray="35 400" stroke-dashoffset="-176" transform="rotate(135 70 64)"/>
+                    <circle cx="70" cy="64" r="45" fill="none" :stroke="hmiEffectiveColor(w)" stroke-width="8" :stroke-dasharray="`${212 * hmiWidgetPct(w)} 400`" transform="rotate(135 70 64)" stroke-linecap="round"/>
+                    <!-- Outer Tick Marks -->
+                    <path d="M41.7,92.3 L36.5,97.5 M32.0,76.4 L25.3,78.5 M30.2,57.7 L23.3,56.6 M36.9,40.5 L31.0,36.5 M50.9,28.4 L47.5,22.5 M70.0,24.0 L70.0,17.0 M89.1,28.4 L92.5,22.5 M103.1,40.5 L109.0,36.5 M109.8,57.7 L116.7,56.6 M108.0,76.4 L114.7,78.5 M98.3,92.3 L103.5,97.5" stroke="#8b949e" stroke-width="1.6" stroke-linecap="round"/>
+                    <!-- Min / Max Arc Labels -->
+                    <text x="28" y="111" text-anchor="middle" fill="#8b949e" font-family="monospace" font-size="8.5" x-text="w.min_val ?? 0"></text>
+                    <text x="112" y="111" text-anchor="middle" fill="#8b949e" font-family="monospace" font-size="8.5" x-text="w.max_val ?? 100"></text>
+                    <!-- Needle -->
+                    <line x1="70" y1="64"
+                      :x2="70 + 37 * Math.cos((135 + 270 * hmiWidgetPct(w)) * Math.PI / 180)"
+                      :y2="64 + 37 * Math.sin((135 + 270 * hmiWidgetPct(w)) * Math.PI / 180)"
+                      stroke="#ff7b72" stroke-width="3" stroke-linecap="round"/>
+                    <circle cx="70" cy="64" r="6" fill="#30363d" stroke="#e6edf3" stroke-width="1.5"/>
+                    <text x="70" y="102" text-anchor="middle" :fill="hmiEffectiveColor(w)" font-family="monospace" :font-size="Math.min(18, Math.max(10, hmiValueFs(w)))" font-weight="bold" x-text="`${hmiLiveVal(w)} ${w.unit||'%'}`"></text>
+                  </svg>
+                  <div class="w-full flex justify-between items-center px-1 font-mono pb-0.5 gap-1">
+                    <span x-show="(w.sub_label_mode||'PCT')!=='HIDE'" class="text-gh-cyan font-bold shrink-0" :style="`font-size:${hmiSubFs(w)}px`" x-text="hmiSubLabelText(w)"></span>
+                    <span class="font-bold text-gh-muted uppercase truncate select-none flex-1 text-center" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 10. Live Trend Sparkline -->
+              <template x-if="w.type==='custom_sparkline'">
+                <div class="w-full h-full rounded-lg bg-[#07090d] border border-[#30363d] p-2 flex flex-col justify-between shadow-lg overflow-hidden">
+                  <div class="flex justify-between items-center gap-1 border-b border-[#21262d] pb-1">
+                    <span class="font-bold text-gh-purple uppercase truncate select-none min-w-0 flex-1 leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label"></span>
+                    <span class="font-mono font-bold text-gh-cyan shrink-0 leading-none" :style="`font-size:${hmiValueFs(w)}px`" x-text="`${hmiLiveVal(w)} ${w.unit||''}`"></span>
+                  </div>
+                  <div class="relative flex-1 w-full my-1 overflow-hidden">
+                    <div class="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-20">
+                      <div class="border-b border-[#58a6ff]"></div>
+                      <div class="border-b border-[#58a6ff]"></div>
+                      <div class="border-b border-[#58a6ff]"></div>
+                    </div>
+                    <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="w-full h-full">
+                      <polygon fill="#d2a8ff" fill-opacity="0.25" points="0,40 0,30 15,24 30,28 45,15 60,18 75,9 90,14 100,6 100,40"/>
+                      <polyline fill="none" :stroke="w.color||'#d2a8ff'" :stroke-width="w.line_width || 2.5" stroke-linecap="round" points="0,30 15,24 30,28 45,15 60,18 75,9 90,14 100,6"/>
+                    </svg>
+                  </div>
+                  <div class="flex justify-between font-mono text-gh-muted px-0.5" :style="`font-size:${Math.max(8, hmiSubFs(w)-2)}px`">
+                    <span x-text="(w.auto_scale_y === false || w.auto_scale_y === 0) ? `FIXED Y [${w.min_val??0}..${w.max_val??100}]` : 'AUTO-Y'"></span>
+                    <span x-text="`${w.history_len || 60} SAMPLES`"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 11. 3-Position HAND / OFF / AUTO Switch -->
+              <template x-if="w.type==='custom_hoa_switch'">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#30363d] p-2 flex flex-col justify-between shadow-lg overflow-hidden">
+                  <div class="flex justify-between items-center font-bold text-gh-muted uppercase truncate select-none border-b border-[#21262d] pb-1">
+                    <span class="truncate leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label"></span>
+                    <span class="font-mono text-gh-amber shrink-0 ml-1" :style="`font-size:${Math.max(8, hmiSubFs(w)-2)}px`">3-POS</span>
+                  </div>
+                  <div class="grid grid-cols-3 gap-1.5 flex-1 pt-1.5">
+                    <div class="rounded bg-amber-500/20 border-2 border-gh-amber text-gh-amber font-mono font-bold flex items-center justify-center select-none shadow-[0_0_8px_rgba(210,153,34,0.3)]" :style="`font-size:${hmiValueFs(w)}px`">HAND</div>
+                    <div class="rounded bg-[#0d1117] border border-[#30363d] text-gh-muted font-mono font-bold flex items-center justify-center select-none" :style="`font-size:${hmiValueFs(w)}px`">OFF</div>
+                    <div class="rounded bg-emerald-500/20 border border-gh-green/60 text-gh-green font-mono font-bold flex items-center justify-center select-none" :style="`font-size:${hmiValueFs(w)}px`">AUTO</div>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 12. Group Box Frame / Panel -->
+              <template x-if="w.type==='gui_group_box' || w.type==='gui_panel'">
+                <div class="w-full h-full rounded-lg border border-dashed bg-[#161b22]/20 relative pt-3 px-3 shadow-sm select-none" :style="`border-color:${w.color||'#3b4b66'};`">
+                  <div class="absolute -top-3 left-3 px-2 py-0.5 rounded bg-[#0d1117] border font-mono font-bold uppercase tracking-wider flex items-center space-x-1.5 shadow" :style="`border-color:${w.color||'#3b4b66'}; color:${w.color||'#79c0ff'}; font-size:${hmiTitleFs(w)}px;`">
+                    <span class="w-1.5 h-1.5 rounded-full" :style="`background:${w.color||'#79c0ff'};`"></span>
+                    <span x-text="w.label"></span>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 13. Section Header Label -->
+              <template x-if="w.type==='gui_label'">
+                <div class="w-full h-full flex items-center space-x-2 px-1 select-none border-b-2" :style="`border-color:${w.color||'#58a6ff'};`">
+                  <div class="w-2 h-4 rounded-sm shrink-0" :style="`background:${w.color||'#58a6ff'};`"></div>
+                  <span class="font-bold uppercase tracking-wider text-gh-text truncate flex-1 min-w-0" :style="`font-size:${hmiTitleFs(w)}px; color:${w.color||'#e6edf3'};`" x-text="w.label"></span>
+                </div>
+              </template>
+
+              <!-- 14. Boolean Checkbox -->
+              <template x-if="w.type==='gui_check_box'">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#30363d] px-3 flex items-center space-x-3 shadow-lg select-none">
+                  <div class="rounded border-2 flex items-center justify-center font-bold shrink-0" :style="`width:${Math.max(18, Math.round(Math.min(w.w,w.h)*0.44))}px; height:${Math.max(18, Math.round(Math.min(w.w,w.h)*0.44))}px; border-color:${w.color||'#58a6ff'}; background:${w.color||'#58a6ff'}25; color:${w.color||'#58a6ff'}; font-size:${hmiValueFs(w)}px;`">✓</div>
+                  <span class="font-bold text-gh-text truncate select-none flex-1 min-w-0" :style="`font-size:${hmiTitleFs(w)}px;`" x-text="w.label"></span>
+                </div>
+              </template>
+
+              <!-- 15. 2-Step Safety Commit Button -->
+              <template x-if="w.type==='custom_commit_btn'">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#2a1d0f] to-[#1a1208] border-2 border-gh-amber px-3 py-1.5 flex flex-col items-center justify-center text-center relative overflow-hidden shadow-lg select-none">
+                  <div class="absolute top-0 left-0 right-0 h-1 bg-gh-amber"></div>
+                  <div class="font-bold text-gh-amber uppercase tracking-wider truncate w-full" :style="`font-size:${hmiTitleFs(w)}px`" x-text="`⚠ ${w.label}`"></div>
+                  <span class="font-mono text-gh-muted uppercase tracking-wider mt-0.5" :style="`font-size:${hmiSubFs(w)}px`">2-Step Arm &amp; Confirm</span>
+                </div>
+              </template>
+
+              <!-- 16. Fault / Alarm Banner (custom_alarm_banner) -->
+              <template x-if="w.type==='custom_alarm_banner'">
+                <div class="w-full h-full rounded-lg border-2 px-3 py-1.5 flex items-center justify-between gap-3 shadow-lg relative overflow-hidden select-none"
+                  :class="hmiAlarmState(w).tone==='fault' ? 'bg-gradient-to-r from-[#3b1216] via-[#2a0d11] to-[#1c0a0d] border-[#ff7b72] animate-pulse' : (hmiAlarmState(w).tone==='warn' ? 'bg-gradient-to-r from-[#271d09] via-[#1b1407] to-[#130e05] border-[#f0b429]' : (hmiAlarmState(w).tone==='idle' ? 'bg-gradient-to-r from-[#0b1626] via-[#08101c] to-[#060c15] border-[#58a6ff]/75' : 'bg-gradient-to-r from-[#0d2117] via-[#091811] to-[#07110d] border-[#3fb950]/70'))">
+                  <div class="flex items-center space-x-2.5 min-w-0 flex-1">
+                    <div class="w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 border"
+                      :class="hmiAlarmState(w).tone==='fault' ? 'bg-[#ff7b72]/25 border-[#ff7b72] text-[#ff7b72] shadow-[0_0_12px_#ff7b72]' : (hmiAlarmState(w).tone==='warn' ? 'bg-[#f0b429]/20 border-[#f0b429] text-[#f0b429]' : (hmiAlarmState(w).tone==='idle' ? 'bg-[#58a6ff]/20 border-[#58a6ff] text-[#58a6ff]' : 'bg-[#3fb950]/20 border-[#3fb950] text-[#3fb950]'))"
+                      x-text="hmiAlarmState(w).tone==='fault' ? '▲' : (hmiAlarmState(w).tone==='warn' ? '⚠' : '✓')"></div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center space-x-2">
+                        <span class="font-mono font-bold uppercase tracking-wider leading-tight"
+                          :style="`font-size:${hmiTitleFs(w)}px`"
+                          :class="hmiAlarmState(w).tone==='fault' ? 'text-[#ff7b72]' : (hmiAlarmState(w).tone==='warn' ? 'text-[#f0b429]' : (hmiAlarmState(w).tone==='idle' ? 'text-[#58a6ff]' : 'text-[#3fb950]'))"
+                          x-text="w.label || 'ALARM STATUS'"></span>
+                        <span class="font-mono text-gh-muted truncate" :style="`font-size:${hmiSubFs(w)}px`" x-text="hmiReadGlobal(w) ? `g.${hmiReadGlobal(w)}` : ''"></span>
+                      </div>
+                      <div class="font-mono font-bold truncate leading-tight"
+                        :style="`font-size:${hmiValueFs(w)}px`"
+                        :class="hmiAlarmState(w).tone==='fault' ? 'text-white' : (hmiAlarmState(w).tone==='warn' ? 'text-amber-300' : (hmiAlarmState(w).tone==='idle' ? 'text-sky-300' : 'text-emerald-300'))"
+                        x-text="hmiAlarmState(w).text"></div>
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded font-mono font-bold uppercase shrink-0 border"
+                    :style="`font-size:${hmiSubFs(w)}px`"
+                    :class="hmiAlarmState(w).tone==='fault' ? 'bg-[#ff7b72]/20 border-[#ff7b72] text-[#ff7b72]' : (hmiAlarmState(w).tone==='warn' ? 'bg-[#f0b429]/15 border-[#f0b429]/50 text-[#f0b429]' : (hmiAlarmState(w).tone==='idle' ? 'bg-[#58a6ff]/15 border-[#58a6ff]/50 text-[#58a6ff]' : 'bg-[#3fb950]/15 border-[#3fb950]/50 text-[#3fb950]'))"
+                    x-text="hmiAlarmState(w).badge || (hmiAlarmState(w).active ? 'FAULT ACTIVE' : 'NOMINAL')"></span>
+                </div>
+              </template>
+
+              <!-- 17. Mode Selector Dropdown (gui_dropdown_box) -->
+              <template x-if="w.type==='gui_dropdown_box'">
+                <div class="w-full h-full rounded-lg bg-gradient-to-b from-[#1c222b] to-[#12161c] border border-[#3b4b66] px-3 py-1.5 flex items-center justify-between gap-2 shadow-lg select-none">
+                  <div class="min-w-0 flex-1">
+                    <div class="font-bold text-gh-muted uppercase truncate leading-tight" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label"></div>
+                    <div class="font-mono font-bold text-gh-cyan truncate leading-tight" :style="`font-size:${hmiValueFs(w)}px`" x-text="`${hmiLiveVal(w)}${w.unit ? ' '+w.unit : ''}`"></div>
+                  </div>
+                  <div class="w-6 h-6 rounded bg-[#0d1117] border border-[#30363d] flex items-center justify-center text-gh-cyan text-[10px] font-mono shrink-0">▼</div>
+                </div>
+              </template>
+
+              <!-- 18. ERP / Barcode Job & Cut-List Queue Table (job_table) -->
+              <template x-if="['job_table','custom_job_table','table'].includes(w.type)">
+                <div class="w-full h-full rounded-xl bg-[#090d14] border-2 p-2 flex flex-col justify-between shadow-xl overflow-hidden select-none"
+                  :style="`border-color:${w.color||'#38bdf8'};`">
+                  <!-- Header Bar -->
+                  <div class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#111824] border border-[#243247] shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_6px_#3fb950] shrink-0"></span>
+                      <span class="font-bold uppercase tracking-wider text-gh-text truncate" :style="`font-size:${hmiTitleFs(w)}px`" x-text="w.label || 'CUT-LIST QUEUE'"></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                      <span x-show="w.barcode_scan !== false && w.barcode_scan !== 0" class="px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-500/40 text-gh-cyan font-bold">▮▯ SCAN</span>
+                      <span class="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/40 text-gh-amber font-bold" x-text="hmiQueueData.job_code || 'NO BATCH'"></span>
+                    </div>
+                  </div>
+
+                  <!-- Column Headers -->
+                  <div class="grid grid-cols-12 gap-1 px-2 py-1 mt-1 bg-[#131b26] border-b border-[#283548] font-mono font-extrabold text-[10px] text-gh-muted uppercase shrink-0">
+                    <div class="col-span-1">#</div>
+                    <div class="col-span-5">Part</div>
+                    <div class="col-span-2 text-right">Target</div>
+                    <div class="col-span-2 text-center">Qty</div>
+                    <div class="col-span-2 text-right">Status</div>
+                  </div>
+
+                  <!-- Rows Body -->
+                  <div class="flex-1 min-h-0 overflow-hidden divide-y divide-[#1c2533] bg-[#070a10] rounded-b border-x border-b border-[#1c2533]">
+                    <template x-if="!hmiQueueDisplayRows().length">
+                      <div class="h-full flex items-center justify-center text-[11px] font-mono text-gh-muted px-3 text-center">
+                        Queue empty — scan barcode (e.g. JOB-101) or POST /api/queue/load
+                      </div>
+                    </template>
+                    <template x-for="(qr, qi) in hmiQueueDisplayRows().slice(0, 6)" :key="qr.id || qi">
+                      <div class="grid grid-cols-12 gap-1 items-center px-2 py-1 font-mono text-[11px]"
+                        :class="qr.status==='ACTIVE' ? 'bg-sky-500/20 border-l-4 border-l-sky-400 text-white font-bold' : (qr.status==='DONE' ? 'bg-emerald-500/5 text-gh-muted line-through' : 'text-gh-text')">
+                        <div class="col-span-1 text-[10px] text-gh-muted" x-text="qr.seq_order || (qi + 1)"></div>
+                        <div class="col-span-5 truncate" x-text="qr.part_name"></div>
+                        <div class="col-span-2 text-right text-gh-cyan font-bold" x-text="`${Number(qr.target_pos||0).toFixed(4).replace(/\.?0+$/,'')}${w.unit ? ' '+w.unit : ''}`"></div>
+                        <div class="col-span-2 text-center" :class="qr.status==='ACTIVE' ? 'text-gh-amber font-extrabold' : ''" x-text="`${qr.qty_done||0}/${qr.qty_req||1}`"></div>
+                        <div class="col-span-2 text-right">
+                          <span class="px-1.5 py-0.2 rounded text-[9px] font-extrabold uppercase no-underline inline-block"
+                            :class="qr.status==='ACTIVE' ? 'bg-sky-500/30 border border-sky-400 text-sky-200' : (qr.status==='DONE' ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-300' : 'bg-[#161b22] border border-[#30363d] text-gh-muted')"
+                            x-text="qr.status || 'PENDING'"></span>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+
+                  <!-- Footer Action Controls -->
+                  <div x-show="w.show_controls !== false && w.show_controls !== 0" class="flex items-center justify-between gap-2 pt-1.5 shrink-0 font-mono">
+                    <div class="px-2 py-1 rounded bg-[#0d131d] border border-[#243247] text-[10px] text-gh-cyan font-bold truncate">
+                      <span>TARGET: </span>
+                      <span class="text-white" x-text="`${Number(hmiQueueData.target_pos||0).toFixed(4).replace(/\.?0+$/,'')}${w.unit ? ' '+w.unit : ''}`"></span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <div class="px-3 py-1 rounded bg-emerald-600 border border-emerald-400 text-white text-[10.5px] font-extrabold shadow">✓ COMPLETE CUT</div>
+                      <div class="px-2.5 py-1 rounded bg-[#1b2432] border border-[#3b4b66] text-gh-cyan text-[10.5px] font-extrabold">⏭ NEXT</div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+
+              <!-- 8 Excel/CAD Square Selection Handles (4 Corners + 4 Midpoints) -->
+              <template x-if="selHmiWidgetId===w.id">
+                <div>
+                  <template x-for="h in hmiHandles" :key="h">
+                    <div @mousedown.stop="startHmiMouseDrag($event, w, 'resize', h)"
+                      :class="{
+                        '-top-1.5 -left-1.5 cursor-nwse-resize': h==='nw',
+                        '-top-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize': h==='n',
+                        '-top-1.5 -right-1.5 cursor-nesw-resize': h==='ne',
+                        'top-1/2 -translate-y-1/2 -right-1.5 cursor-ew-resize': h==='e',
+                        '-bottom-1.5 -right-1.5 cursor-nwse-resize': h==='se',
+                        '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize': h==='s',
+                        '-bottom-1.5 -left-1.5 cursor-nesw-resize': h==='sw',
+                        'top-1/2 -translate-y-1/2 -left-1.5 cursor-ew-resize': h==='w'
+                      }"
+                      class="absolute w-2.5 h-2.5 bg-white border border-[#58a6ff] shadow-sm z-40"></div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUB-VIEW 2: NATIVE DLANG RAYLIB HMI CODE (mech_hmi) -->
+  <div x-show="hmiSubView==='code'" class="flex-1 flex flex-col overflow-hidden">
+    <div class="flex-1 overflow-hidden relative select-text"><textarea id="hmi-code-editor"></textarea></div>
+  </div>
+
+  <!-- SUB-VIEW 3: 🌐 WEB HMI & HTML/CSS/JS WEB SERVER ENGINE (:12001 & /app) -->
+  <div x-show="hmiSubView==='webapp'" class="flex-1 flex flex-col overflow-hidden bg-[#090c10] select-text">
+    <!-- Server Control Bar -->
+    <div class="bg-[#0d1117] border-b border-gh-border px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div class="flex flex-wrap items-center gap-3">
+        <!-- Server Status Badge -->
+        <div class="flex items-center space-x-2">
+          <span class="text-[10.5px] font-bold uppercase tracking-wider text-gh-muted">Server Status:</span>
+          <span :class="webAppRunning() ? 'bg-emerald-500/15 border-emerald-500/40 text-gh-green' : 'bg-gh-inset border-gh-border text-gh-muted'"
+            class="px-2.5 py-0.5 rounded border font-mono font-bold text-xs flex items-center space-x-1.5">
+            <span class="w-2 h-2 rounded-full" :class="webAppRunning() ? 'bg-gh-green animate-pulse' : 'bg-gh-muted'"></span>
+            <span x-text="webAppStatusBadge()"></span>
+          </span>
+        </div>
+
+        <!-- Dedicated Port Input -->
+        <div class="flex items-center space-x-1.5">
+          <label class="text-[10.5px] font-bold uppercase tracking-wider text-gh-muted">Port:</label>
+          <input autocomplete="off" type="number" min="1024" max="65535" step="1"
+            x-model.number="webAppCfg().port"
+            @change="webAppDirty = true"
+            class="inp py-1 px-2 w-24 font-mono font-bold text-xs text-gh-cyan">
+        </div>
+
+        <!-- Serving Mode Selector -->
+        <div class="flex items-center space-x-1.5">
+          <label class="text-[10.5px] font-bold uppercase tracking-wider text-gh-muted">Mode:</label>
+          <select x-model="webAppCfg().serve_mode" @change="onWebAppModeChange()" class="inp py-1 px-2.5 w-64 text-xs font-bold text-gh-amber">
+            <option value="CANVAS_WEB_HMI">Mode A: Visual Canvas &rarr; Auto Web HMI</option>
+            <option value="CUSTOM_HTML_APP">Mode B: Custom HTML / CSS / JS Web App</option>
+          </select>
+        </div>
+
+        <!-- Poll Interval (ms) -->
+        <div class="flex items-center space-x-1.5">
+          <label class="text-[10.5px] font-bold uppercase tracking-wider text-gh-muted">Poll (ms):</label>
+          <input autocomplete="off" type="number" min="100" max="10000" step="50"
+            x-model.number="webAppCfg().poll_ms"
+            @change="webAppDirty = true"
+            class="inp py-1 px-2 w-20 font-mono font-bold text-xs text-gh-purple">
+        </div>
+
+        <!-- Auto-Start on Boot -->
+        <label class="flex items-center space-x-1.5 text-xs text-gh-text cursor-pointer select-none">
+          <input type="checkbox" :checked="Boolean(webAppCfg().auto_start)"
+            @change="webAppCfg().auto_start = $event.target.checked ? 1 : 0; webAppDirty = true"
+            class="rounded border-gh-border bg-gh-canvas text-gh-green focus:ring-0">
+          <span>Auto-Start</span>
+        </label>
+      </div>
+
+      <!-- Server Action Buttons -->
+      <div class="flex items-center space-x-2">
+        <button x-show="canOperate()" @click="controlWebAppServer('restart')"
+          class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow flex items-center space-x-1">
+          <span>&#9654; Start / Restart Web Server</span>
+        </button>
+        <button x-show="canOperate()" @click="controlWebAppServer('stop')" :disabled="!webAppRunning()"
+          class="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-gh-coral disabled:opacity-40 font-bold text-xs">
+          &#9632; Stop
+        </button>
+        <button @click="openWebAppBundleModal()"
+          class="px-2.5 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-gh-purple font-bold text-xs">
+          &#8644; Import / Export HTML Bundle
+        </button>
+        <button x-show="canEdit()" @click="saveWebAppConfig()"
+          class="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow">
+          Save Web App
+        </button>
+        <button @click="openWebHmiBrowser()"
+          class="px-3 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-gh-cyan font-bold text-xs flex items-center space-x-1">
+          <span>🌐 Launch in Browser &nearr;</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Code & Template Editor Sub-Navigation Bar -->
+    <div class="bg-[#11161f] border-b border-gh-border px-4 py-1.5 flex items-center justify-between shrink-0 text-xs">
+      <div class="flex items-center space-x-1.5">
+        <button @click="switchWebAppEditorTab('html')"
+          :class="webAppEditorTab==='html' ? 'bg-blue-500/15 border-gh-accent text-gh-cyan font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded border text-xs font-mono">index.html</button>
+        <button @click="switchWebAppEditorTab('css')"
+          :class="webAppEditorTab==='css' ? 'bg-purple-500/15 border-gh-purple text-gh-purple font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded border text-xs font-mono">styles.css</button>
+        <button @click="switchWebAppEditorTab('js')"
+          :class="webAppEditorTab==='js' ? 'bg-amber-500/15 border-gh-amber text-gh-amber font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded border text-xs font-mono">app.js</button>
+        <button @click="switchWebAppEditorTab('files')"
+          :class="webAppEditorTab==='files' ? 'bg-cyan-500/15 border-gh-cyan text-gh-cyan font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded border text-xs font-mono">files.json</button>
+        <button @click="switchWebAppEditorTab('preview')"
+          :class="webAppEditorTab==='preview' ? 'bg-emerald-500/15 border-gh-green text-gh-green font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded border text-xs">Generated Web HMI Preview</button>
+        <button @click="switchWebAppEditorTab('sdk')"
+          :class="webAppEditorTab==='sdk' ? 'bg-cyan-500/15 border-gh-cyan text-gh-cyan font-bold' : 'border-transparent text-gh-muted hover:text-gh-text'"
+          class="px-3 py-1 rounded border text-xs">&#9889; window.mech SDK Reference</button>
+      </div>
+
+      <div class="flex items-center space-x-3 text-[11px] font-mono text-gh-muted">
+        <span>Dedicated URL: <a :href="webAppExternalUrl()" target="_blank" class="text-gh-cyan hover:underline font-bold" x-text="webAppExternalUrl()"></a></span>
+        <span>&bull;</span>
+        <span>Built-in Route: <a href="/app" target="_blank" class="text-gh-green hover:underline font-bold">/app</a></span>
+      </div>
+    </div>
+
+    <!-- Editor Body -->
+    <div class="flex-1 flex flex-col overflow-hidden relative">
+      <!-- 1. index.html Editor -->
+      <div x-show="webAppEditorTab==='html'" class="flex-1 flex flex-col p-3 overflow-hidden space-y-2">
+        <div class="flex items-center justify-between text-xs text-gh-muted px-1">
+          <span>Custom HTML Document or Body Markup (<code class="text-gh-cyan">window.mech</code> is automatically injected via <code class="text-gh-purple">/_mech/bridge.js</code>)</span>
+          <span class="font-mono text-[11px]" x-text="`${(webAppCfg().html_code || '').length} chars`"></span>
+        </div>
+        <textarea x-model="webAppCfg().html_code" @input="webAppDirty = true"
+          placeholder="<!-- Enter custom HTML markup or paste a full <!DOCTYPE html> dashboard -->"
+          class="flex-1 w-full rounded-lg bg-[#07090d] border border-gh-border p-3 font-mono text-xs text-gh-text focus:border-gh-cyan focus:outline-none resize-none leading-relaxed"></textarea>
+      </div>
+
+      <!-- 2. styles.css Editor -->
+      <div x-show="webAppEditorTab==='css'" class="flex-1 flex flex-col p-3 overflow-hidden space-y-2">
+        <div class="flex items-center justify-between text-xs text-gh-muted px-1">
+          <span>Custom Stylesheet (<code class="text-gh-purple">styles.css</code> &mdash; injected into <code class="text-gh-cyan">&lt;head&gt;</code> in Custom HTML mode)</span>
+          <span class="font-mono text-[11px]" x-text="`${(webAppCfg().css_code || '').length} chars`"></span>
+        </div>
+        <textarea x-model="webAppCfg().css_code" @input="webAppDirty = true"
+          placeholder="/* Custom CSS rules for your Operator Web App */"
+          class="flex-1 w-full rounded-lg bg-[#07090d] border border-gh-border p-3 font-mono text-xs text-gh-text focus:border-gh-purple focus:outline-none resize-none leading-relaxed"></textarea>
+      </div>
+
+      <!-- 3. app.js Editor -->
+      <div x-show="webAppEditorTab==='js'" class="flex-1 flex flex-col p-3 overflow-hidden space-y-2">
+        <div class="flex items-center justify-between text-xs text-gh-muted px-1">
+          <span>Custom Client JavaScript (<code class="text-gh-amber">app.js</code> &mdash; use <code class="text-gh-cyan">window.mech.g</code>, <code class="text-gh-green">mech.setGlobal()</code>, <code class="text-gh-purple">mech.callBlock()</code>)</span>
+          <span class="font-mono text-[11px]" x-text="`${(webAppCfg().js_code || '').length} chars`"></span>
+        </div>
+        <textarea x-model="webAppCfg().js_code" @input="webAppDirty = true"
+          placeholder="// Listen to 'mech:state' events and call mech.setGlobal / mech.callBlock"
+          class="flex-1 w-full rounded-lg bg-[#07090d] border border-gh-border p-3 font-mono text-xs text-gh-text focus:border-gh-amber focus:outline-none resize-none leading-relaxed"></textarea>
+      </div>
+
+      <!-- 3B. files.json Virtual Files Editor -->
+      <div x-show="webAppEditorTab==='files'" class="flex-1 flex flex-col p-3 overflow-hidden space-y-2">
+        <div class="flex items-center justify-between text-xs text-gh-muted px-1">
+          <span>Virtual Files Map (<code class="text-gh-cyan">files_json</code> &mdash; JSON object mapping <code class="text-gh-purple">{"manifest.json": "...", "extra.css": "..."}</code> served at <code class="text-gh-green">/app/&lt;filename&gt;</code> &amp; <code class="text-gh-green">/&lt;filename&gt;</code>)</span>
+          <span class="font-mono text-[11px]" x-text="`${(webAppCfg().files_json || '{}').length} chars`"></span>
+        </div>
+        <textarea x-model="webAppCfg().files_json" @input="webAppDirty = true"
+          placeholder='{"manifest.json": "{\"name\":\"MechHMI\"}"}'
+          class="flex-1 w-full rounded-lg bg-[#07090d] border border-gh-border p-3 font-mono text-xs text-gh-text focus:border-gh-cyan focus:outline-none resize-none leading-relaxed"></textarea>
+      </div>
+
+      <!-- 4. Generated Web HMI Preview (Split Live Iframe + Generated HTML Source) -->
+      <div x-show="webAppEditorTab==='preview'" class="flex-1 grid grid-cols-12 gap-3 p-3 overflow-hidden">
+        <div class="col-span-7 flex flex-col rounded-lg border border-gh-border bg-[#07090d] overflow-hidden">
+          <div class="px-3 py-1.5 bg-[#0d1117] border-b border-gh-border flex items-center justify-between text-xs">
+            <span class="font-bold text-gh-green">Live Interactive Web HMI Preview (<code class="text-gh-cyan" x-text="webAppCfg().serve_mode"></code>)</span>
+            <div class="flex items-center space-x-2">
+              <button @click="refreshWebAppPreview()" class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:text-white text-[11px] font-bold">&#8635; Reload Preview</button>
+              <button @click="openWebHmiBrowser()" class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-gh-cyan text-[11px] font-bold">Open Full Tab &nearr;</button>
+            </div>
+          </div>
+          <iframe id="webapp-live-preview-iframe" :src="webAppPreviewUrl" class="flex-1 w-full border-0 bg-[#090c10]"></iframe>
+        </div>
+        <div class="col-span-5 flex flex-col rounded-lg border border-gh-border bg-[#07090d] overflow-hidden">
+          <div class="px-3 py-1.5 bg-[#0d1117] border-b border-gh-border flex items-center justify-between text-xs">
+            <span class="font-bold text-gh-muted uppercase">Generated Canvas Web HMI HTML Source</span>
+            <button @click="copyWebAppPreviewHtml()" class="px-2 py-0.5 rounded bg-gh-inset border border-gh-border text-gh-amber hover:text-white text-[11px] font-bold">Copy HTML</button>
+          </div>
+          <textarea readonly :value="webAppPreviewHtml" class="flex-1 w-full bg-[#07090d] p-3 font-mono text-[11px] text-gh-muted focus:outline-none resize-none"></textarea>
+        </div>
+      </div>
+
+      <!-- 5. ⚡ window.mech SDK Reference -->
+      <div x-show="webAppEditorTab==='sdk'" class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div class="p-4 rounded-xl bg-[#0d1117] border border-gh-border space-y-3">
+          <div class="flex items-center justify-between border-b border-gh-border pb-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-gh-cyan uppercase tracking-wider">&#9889; Built-In <code class="text-gh-purple">window.mech</code> JavaScript Client Bridge (<code class="text-gh-green">/_mech/bridge.js</code>)</h3>
+              <p class="text-xs text-gh-muted mt-0.5">Automatically injected into every page served on <code class="text-gh-cyan" x-text="`:${webAppCfg().port || 12001}`"></code> and <code class="text-gh-green">/app</code>. Zero external dependencies required.</p>
+            </div>
+            <a href="/_mech/bridge.js" target="_blank" class="px-3 py-1 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:underline font-mono text-xs">View /_mech/bridge.js &nearr;</a>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="p-3 rounded-lg bg-[#07090d] border border-gh-border space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-gh-green">1. Read Live Global Variable (<code class="font-mono">mech.g.&lt;family&gt;.&lt;var&gt;</code>)</span>
+                <button @click="copySdkSnippet(`const val = window.mech.g.${(state.globals && state.globals[0]) ? ((state.globals[0].family || 'general').toLowerCase() + '.' + state.globals[0].name) : 'general.temp_f'};`)" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border text-[10.5px] text-gh-cyan hover:text-white font-bold">Copy</button>
+              </div>
+              <pre class="text-[11.5px] font-mono text-gh-text bg-[#0d1117] p-2 rounded border border-gh-border overflow-x-auto" x-text="`const val = window.mech.g.${(state.globals && state.globals[0]) ? ((state.globals[0].family || 'general').toLowerCase() + '.' + state.globals[0].name) : 'general.temp_f'};`"></pre>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#07090d] border border-gh-border space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-gh-cyan">2. Write Global Variable (<code class="font-mono">await mech.setGlobal(name, val)</code>)</span>
+                <button @click="copySdkSnippet(`await window.mech.setGlobal('${(state.globals && state.globals[0]) ? ((state.globals[0].family || 'general').toLowerCase() + '.' + state.globals[0].name) : 'general.target_temp_f'}', 72.5);`)" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border text-[10.5px] text-gh-cyan hover:text-white font-bold">Copy</button>
+              </div>
+              <pre class="text-[11.5px] font-mono text-gh-text bg-[#0d1117] p-2 rounded border border-gh-border overflow-x-auto" x-text="`await window.mech.setGlobal('${(state.globals && state.globals[0]) ? ((state.globals[0].family || 'general').toLowerCase() + '.' + state.globals[0].name) : 'general.target_temp_f'}', 72.5);`"></pre>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#07090d] border border-gh-border space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-gh-purple">3. Execute Function Block (<code class="font-mono">await mech.callBlock(name, args, kwargs)</code>)</span>
+                <button @click="copySdkSnippet(`const res = await window.mech.callBlock('${(state.blocks && state.blocks[0] && state.blocks[0].name) || 'my_block'}', [], { mode: 'AUTO' });`)" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border text-[10.5px] text-gh-cyan hover:text-white font-bold">Copy</button>
+              </div>
+              <pre class="text-[11.5px] font-mono text-gh-text bg-[#0d1117] p-2 rounded border border-gh-border overflow-x-auto" x-text="`const res = await window.mech.callBlock('${(state.blocks && state.blocks[0] && state.blocks[0].name) || 'my_block'}', [], { mode: 'AUTO' });`"></pre>
+            </div>
+
+            <div class="p-3 rounded-lg bg-[#07090d] border border-gh-border space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-gh-amber">4. Trigger HMI Widget Action (<code class="font-mono">await mech.hmiAction(id, type, val)</code>)</span>
+                <button @click="copySdkSnippet(`await window.mech.hmiAction('w_1', 'increment');`)" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border text-[10.5px] text-gh-cyan hover:text-white font-bold">Copy</button>
+              </div>
+              <pre class="text-[11.5px] font-mono text-gh-text bg-[#0d1117] p-2 rounded border border-gh-border overflow-x-auto">await window.mech.hmiAction('w_1', 'increment');</pre>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-lg bg-[#07090d] border border-gh-border space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-gh-cyan">5. Reactive Poll Event Listener (<code class="font-mono">window.addEventListener('mech:state', ...)</code>)</span>
+              <button @click="copySdkSnippet(`window.addEventListener('mech:state', (e) => {\n  const { g, io, sys } = e.detail;\n  console.log('Live Globals:', g);\n});`)" class="px-2 py-0.5 rounded bg-gh-panel border border-gh-border text-[10.5px] text-gh-cyan hover:text-white font-bold">Copy</button>
+            </div>
+            <pre class="text-[11.5px] font-mono text-gh-text bg-[#0d1117] p-2 rounded border border-gh-border overflow-x-auto">window.addEventListener('mech:state', (e) =&gt; {
+  const { g, io, sys } = e.detail;
+  console.log('Live Globals:', g, 'PLC Running:', sys.plc_running);
+});</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ⇄ IMPORT / EXPORT HTML BUNDLE MODAL -->
+  <div x-show="webAppBundleModalOpen" x-cloak @keydown.escape.window="webAppBundleModalOpen=false"
+    class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div @click.outside="webAppBundleModalOpen=false"
+      class="bg-[#0d1117] border-2 border-[#3b4b66] rounded-xl shadow-2xl w-full max-w-3xl flex flex-col max-h-[88vh] overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-gh-border bg-[#161b22]">
+        <div class="flex items-center space-x-2">
+          <span class="text-sm font-extrabold text-gh-purple uppercase tracking-wider">&#8644; Import / Export Standalone HTML Web App Bundle</span>
+        </div>
+        <button @click="webAppBundleModalOpen=false" class="text-gh-muted hover:text-white font-bold text-sm">&#10005;</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-gh-inset border border-gh-border">
+          <div>
+            <div class="font-bold text-gh-text">Export Single-File HTML Bundle</div>
+            <div class="text-[11px] text-gh-muted">Download or copy a self-contained HTML5 file with embedded CSS, JS &amp; <code class="text-gh-cyan">/_mech/bridge.js</code>.</div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button @click="exportWebAppBundle('CUSTOM_HTML_APP')" class="px-3 py-1.5 rounded bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs">&#8681; Export Custom HTML App</button>
+            <button @click="exportWebAppBundle('CANVAS_WEB_HMI')" class="px-3 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs">&#8681; Export Canvas Web HMI</button>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-bold text-gh-amber uppercase">Import / Paste Single-File HTML Dashboard (e.g. Operator Intercom Matrix)</label>
+            <label class="px-2.5 py-1 rounded bg-gh-inset border border-gh-border text-gh-cyan hover:text-white cursor-pointer font-bold">
+              <span>&#128194; Load .html File...</span>
+              <input type="file" accept=".html,.htm" class="hidden" @change="onPickWebAppBundleFile($event)">
+            </label>
+          </div>
+          <textarea x-model="webAppBundleText" rows="12"
+            placeholder="Paste a complete <!DOCTYPE html> dashboard or HTML snippet here to import into the Web HMI Server..."
+            class="w-full rounded-lg bg-[#07090d] border border-gh-border p-3 font-mono text-xs text-gh-text focus:border-gh-purple focus:outline-none"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-between items-center px-5 py-3 border-t border-gh-border bg-[#0b0f16]">
+        <span class="text-[11px] text-gh-muted">Importing a bundle automatically parses <code class="text-gh-cyan">&lt;style&gt;</code>, <code class="text-gh-amber">&lt;script&gt;</code> &amp; <code class="text-gh-green">&lt;body&gt;</code> and switches to Mode B (<code class="text-gh-purple">CUSTOM_HTML_APP</code>).</span>
+        <div class="flex items-center space-x-2">
+          <button @click="webAppBundleModalOpen=false" class="px-4 py-1.5 rounded bg-gh-inset border border-gh-border text-gh-text font-bold text-xs">Cancel</button>
+          <button @click="importWebAppBundleFromModal()" class="px-5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">Import &amp; Serve on :<span x-text="webAppCfg().port || 12001"></span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
